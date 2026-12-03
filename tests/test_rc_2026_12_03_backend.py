@@ -217,6 +217,10 @@ async def test_daily_summary_message_has_calendar_totals(
         {"region_id": str(event.data["service_data"]["region_id"])} for event in service_calls
         if event.data["domain"] == "ukraine_alarm_pro" and event.data["service"] == "get_summary"
     ] == [{"region_id": REGION_ID}]
+    # Detach the 18:30 time trigger so no timer outlives the test.
+    await hass.services.async_call(
+        "automation", "turn_off", {"entity_id": automation_id}, blocking=True
+    )
 
 
 async def test_country_diagnostics_retain_only_the_latest_transition_until_unload(
