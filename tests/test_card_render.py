@@ -145,8 +145,10 @@ def test_statistics_are_one_table_with_a_row_per_period():
     for label in ("24 год", "7 днів", "Сьогодні", "Вересень"):
         assert label in table, label
     assert "вересня" not in table
-    for share in ("36,7 %", "27,4 %", "35,6 %", "29,5 %"):  # 7 d: 165413 / (604800 - 55)
+    for share in ("36,7 %", "35,6 %", "29,5 %"):
         assert share in table, share
+    # This older response omits the covered share for the gapped week.
+    assert '>7 днів</div><div class="c p">—<' in table
     order = [table.index(f">{label}<") for label in ("Сьогодні", "24 год", "7 днів", "Вересень")]
     assert order == sorted(order), "rows: today, 24 h, 7 days, the month"
     assert table.count('class="lamp ok"') == 4

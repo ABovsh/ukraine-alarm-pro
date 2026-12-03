@@ -173,7 +173,10 @@ async def test_test_script_runs_actions_without_touching_alerts(
     await hass.async_block_till_done()
 
     assert [e.data["kind"] for e in events] == ["test"]
-    assert events[0].data["msg"].startswith("ТЕСТ. м. Київ:")
+    assert events[0].data["msg"] == (
+        "ТЕСТ. м. Київ: перевірка сповіщень. "
+        "Це тестове повідомлення, а не оголошення тривоги."
+    )
     after = {s.entity_id: s.state for s in hass.states.async_all() if s.entity_id.split(".")[0] != "script" and "uap_" in s.entity_id}
     assert after == before
     assert entry.runtime_data.history.history("31", 100) == history_before

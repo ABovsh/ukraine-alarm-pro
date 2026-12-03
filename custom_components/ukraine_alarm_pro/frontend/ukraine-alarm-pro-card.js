@@ -38,6 +38,8 @@ const I18N = {
     avgShort: "середня",
     now: "зараз",
     noAlerts: "без тривог",
+    noObservedAlerts: "За час спостереження тривог не було",
+    statsUnavailable: "Статистика недоступна",
     quietFor: "без тривог з",
     longest: "Найдовша",
     longestShort: "найдовша",
@@ -103,6 +105,8 @@ const I18N = {
     avgShort: "average",
     now: "now",
     noAlerts: "no alerts",
+    noObservedAlerts: "No alerts during observed time",
+    statsUnavailable: "Statistics unavailable",
     quietFor: "no alerts since",
     longest: "Longest",
     longestShort: "longest",
@@ -158,12 +162,27 @@ const lang = (hass, forced) => ((languageOf(hass, forced) || "en").startsWith("u
 const esc = (value) =>
   String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-const ours = (hass, id) => hass.entities?.[id]?.platform === DOMAIN;
+// A new registry object accompanies additions, removals and renames. States
+// may arrive later, so index registered ids even when they have no state yet.
+const candidateIndexes = new WeakMap();
+function candidates(hass, key) {
+  if (!hass.entities) return [];
+  let index = candidateIndexes.get(hass.entities);
+  if (!index) {
+    index = new Map();
+    for (const [id, entry] of Object.entries(hass.entities)) {
+      if (entry?.platform !== DOMAIN) continue;
+      if (!index.has(entry.translation_key)) index.set(entry.translation_key, []);
+      index.get(entry.translation_key).push(id);
+    }
+    index.get("alert")?.sort((a, b) => a.localeCompare(b));
+    candidateIndexes.set(hass.entities, index);
+  }
+  return index.get(key) || [];
+}
 
 function alertEntities(hass) {
-  return Object.keys(hass.states)
-    .filter((id) => id.startsWith("binary_sensor.") && ours(hass, id) && hass.entities[id].translation_key === "alert")
-    .sort((a, b) => a.localeCompare(b));
+  return candidates(hass, "alert").filter((id) => id.startsWith("binary_sensor.") && hass.states[id]);
 }
 
 function regionIdOf(hass, alertId) {
@@ -173,16 +192,20 @@ function regionIdOf(hass, alertId) {
   return match ? match[1] : null;
 }
 
-function sibling(hass, key, regionId) {
-  return Object.keys(hass.states).find((id) => {
-    const entry = hass.entities?.[id];
-    if (entry?.platform !== DOMAIN || entry.translation_key !== key) return false;
-    return regionId === null || String(hass.states[id].attributes.region_id ?? "") === regionId;
-  });
-}
+const ROW_KEYS = {
+  threat: "threat", level: "air_alert_level", started: "alert_started",
+  cleared: "alert_cleared", percentage24h: "alert_percentage_24h",
+};
+const REGION_KEYS = { ...ROW_KEYS, event: "event", percentage7d: "alert_percentage_7d" };
 
-function hub(hass, key) {
-  return Object.keys(hass.states).find((id) => ours(hass, id) && hass.entities[id].translation_key === key);
+function resolveIds(hass, ids, keys, regionId = null) {
+  for (const [field, key] of Object.entries(keys)) {
+    if (ids[field] && hass.states[ids[field]]) continue;
+    ids[field] = candidates(hass, key).find((id) => {
+      const state = hass.states[id];
+      return state && (regionId === null || String(state.attributes.region_id ?? "") === regionId);
+    });
+  }
 }
 
 function span(t, seconds) {
@@ -237,8 +260,6 @@ const LEGACY_LAYOUTS = {
   status: { sections: ["status", "details"], hide: [] },
   full: { sections: SECTIONS, hide: [] },
 };
-// Sections drawn from the journal's 24 h / 7 d summary.
-const JOURNAL_SECTIONS = ["timeline", "stats"];
 // Of a section's items, these must keep one shown; the rest (bar, longest, average) only trim the table.
 const REQUIRED = { stats: ["today", "day", "week", "month"] };
 // Hiding `item` would leave its section with nothing to show.
@@ -278,21 +299,29 @@ const STATS_RETRY = 120000;
 // One cache per HA connection: multiple cards share both in-flight calls and
 // answers. It disappears with the connection and never crosses HA instances.
 const requestCaches = new WeakMap();
-function sharedRequest(hass, rid, full, trigger, maxAge) {
+function sharedRequest(hass, rid, section, trigger, maxAge) {
   const owner = hass.connection || hass.callWS;
   let cache = requestCaches.get(owner);
   if (!cache) { cache = new Map(); requestCaches.set(owner, cache); }
-  const key = `${rid}|${full ? "full" : "history"}`;
+  const key = `${rid}|${section}`;
   const previous = cache.get(key);
   if (!previous?.failed && previous?.trigger === trigger && Date.now() - previous.fetched < maxAge) return previous.promise;
   if (previous?.pending && previous.trigger === trigger) return previous.promise;
   if (previous?.failed && Date.now() - previous.fetched < STATS_RETRY) return previous.promise;
   const record = { trigger, fetched: Date.now(), pending: true };
-  record.promise = hass.callWS({ type: "call_service", domain: DOMAIN,
-    service: full ? "get_summary" : "get_history", service_data: { region_id: rid, ...(full ? { days: 7 } : { limit: 1 }) },
-    return_response: true }).then(({ response }) => full
-      ? { summary: response, episodes: response.last_episode || [] }
-      : { summary: null, episodes: response.episodes || [] })
+  const history = section === "history";
+  const data = history ? { limit: 1 } : { days: 7 };
+  if (!history && section !== "full") data.selector = section;
+  const call = (serviceData) => hass.callWS({ type: "call_service", domain: DOMAIN,
+    service: history ? "get_history" : "get_summary", service_data: { region_id: rid, ...serviceData },
+    return_response: true });
+  // An update serves this file at once, but the integration's Python (and so
+  // the action schema) changes only on restart; before 0.18 the schema has no
+  // `selector`. The full summary carries every selected part.
+  const { selector, ...full } = data;
+  record.promise = (selector ? call(data).catch(() => call(full)) : call(data)).then(({ response }) => history
+      ? { summary: null, episodes: response.episodes || [] }
+      : { summary: response, episodes: response.last_episode || [] })
     .catch((error) => { record.failed = true; throw error; })
     .finally(() => { record.pending = false; record.fetched = Date.now(); });
   cache.set(key, record);
@@ -472,10 +501,6 @@ class UkraineAlarmProCard extends HTMLElement {
     return this._on(section) && !this._config.hide.includes(`${section}.${item}`);
   }
 
-  _statsOn() {
-    return JOURNAL_SECTIONS.some((section) => this._on(section));
-  }
-
   // Statistics come from the journal services: fetched again after every alert
   // event, and on a timer so ongoing durations and the 24 h window move.
   _maybeRefresh() {
@@ -485,23 +510,28 @@ class UkraineAlarmProCard extends HTMLElement {
     const rid = ids && regionIdOf(this._hass, ids.alert);
     if (!rid) return;
     const alertOn = this._hass.states[ids.alert].state === "on";
-    // The usual length of an alert comes with the summary, wanted only while one runs.
-    const full = this._statsOn() || (alertOn && this._shows("status", "typical"));
-    // Without statistics the journal only supplies "quiet since" for the timer;
-    // an active alert gets its start time directly from states.
-    // The alert_cleared sensor (0.12+) supplies "quiet since" without a call.
-    if (!full && (this._hass.states[ids.alert].state === "on" || !this._shows("status", "timer") || ids.cleared)) return;
+    const typical = alertOn && this._shows("status", "typical");
+    const timeline = this._on("timeline");
+    const quietTimer = !alertOn && this._shows("status", "timer");
+    const needsEpisode = quietTimer && !known(this._hass.states[ids.cleared]);
+    let section;
+    if (this._on("stats") || (timeline && (typical || needsEpisode))) {
+      section = "full";
+    } else if (timeline) section = "timeline";
+    else if (typical) section = "typical";
+    else if (quietTimer && !ids.cleared) section = "history";
+    else return;
     if (this._statsFailed?.rid === rid && Date.now() - this._statsFailed.at < STATS_RETRY) return;
     const event = ids.event ? this._hass.states[ids.event] : undefined;
     const percentages = [ids.percentage24h, ids.percentage7d].map((id) => this._hass.states[id]?.last_updated).join("|");
     const day = new Date().toLocaleDateString("sv", { timeZone: this._hass.config?.time_zone || undefined });
-    const trigger = `${rid}|${event?.state}|${this._hass.states[ids.alert].state}|${percentages}|${day}`;
+    const trigger = `${rid}|${section}|${event?.state}|${this._hass.states[ids.alert].state}|${percentages}|${day}`;
     const age = this._stats ? Date.now() - this._stats.fetched : Infinity;
     const maxAge = this._hass.states[ids.alert].state === "on" ? STATS_FRESH_ACTIVE : STATS_FRESH_QUIET;
     if (this._stats?.trigger === trigger && age < maxAge) return;
     const generation = this._generation;
     this._loading = true;
-    sharedRequest(this._hass, rid, full, trigger, maxAge)
+    sharedRequest(this._hass, rid, section, trigger, maxAge)
       .then((result) => {
         if (generation !== this._generation) return;
         this._stats = { rid, trigger, fetched: Date.now(), ...result };
@@ -520,26 +550,16 @@ class UkraineAlarmProCard extends HTMLElement {
   _entities() {
     const hass = this._hass;
     const cached = this._entityCache;
-    if (cached && cached.registry === hass.entities && cached.configured === this._config.entity &&
-        Object.values(cached.ids).every((id) => id && hass.states[id])) return cached.ids;
-    const alert = this._config.entity || alertEntities(hass)[0];
+    const alert = this._config.entity || (cached && cached.registry === hass.entities && hass.states[cached.ids.alert]
+      ? cached.ids.alert : alertEntities(hass)[0]);
     if (!alert || !hass.states[alert]) return null;
     const rid = regionIdOf(hass, alert);
-    const ids = {
-      alert,
-      threat: sibling(hass, "threat", rid),
-      level: sibling(hass, "air_alert_level", rid),
-      started: sibling(hass, "alert_started", rid),
-      cleared: sibling(hass, "alert_cleared", rid),
-      event: sibling(hass, "event", rid),
-      stale: hub(hass, "data_stale"),
-      updated: hub(hass, "last_update"),
-      percentage24h: sibling(hass, "alert_percentage_24h", rid),
-      percentage7d: sibling(hass, "alert_percentage_7d", rid),
-      mig: hub(hass, "mig_status"),
-      ...countryHubs(hass),
-    };
-    this._entityCache = { registry: hass.entities, configured: this._config.entity, ids };
+    if (!cached || cached.registry !== hass.entities || cached.ids.alert !== alert || cached.rid !== rid) {
+      this._entityCache = { registry: hass.entities, rid, ids: { alert } };
+    }
+    const { ids } = this._entityCache;
+    resolveIds(hass, ids, REGION_KEYS, rid);
+    resolveIds(hass, ids, CARD_HUB_KEYS);
     return ids;
   }
 
@@ -547,7 +567,7 @@ class UkraineAlarmProCard extends HTMLElement {
     if (this._config?.entities && this._hass) {
       const rows = this._list();
       return [...rows.flatMap((row) => Object.values(row)), ...Object.values(this._listCache.hubs)]
-        .map((id) => { const s = id && this._hass.states[id]; return s ? `${s.state}|${s.last_updated}` : "-"; })
+        .map((id) => { const s = id && this._hass.states[id]; return s ? `${id}|${s.state}|${s.last_updated}` : "-"; })
         .join(";") + `;${this._hass.locale?.language};${this._config.language}`;
     }
     const ids = this._hass && this._config ? this._entities() : null;
@@ -555,7 +575,7 @@ class UkraineAlarmProCard extends HTMLElement {
     return Object.values(ids)
       .map((id) => {
         const s = id && this._hass.states[id];
-        return s ? `${s.state}|${s.last_updated}` : "-";
+        return s ? `${id}|${s.state}|${s.last_updated}` : "-";
       })
       .join(";") + `;${this._hass.locale?.language};${this._config.language}`;
   }
@@ -644,8 +664,7 @@ class UkraineAlarmProCard extends HTMLElement {
     // With gaps the sensors say unknown; the share of the time that has data is still a fair number.
     const share = (result) => {
       if (Number.isFinite(result?.percentage)) return result.percentage;
-      const known = (result?.window_seconds || 0) - (result?.gap_seconds || 0);
-      return result?.quality === "gaps" && known > 0 ? (100 * (result.observed_duration_seconds || 0)) / known : null;
+      return result?.quality === "gaps" ? result.covered_percentage ?? null : null;
     };
     // Today and the month are cut at local midnight on the server; the same response carries them.
     const calendar = stats.summary?.calendar;
@@ -692,7 +711,10 @@ class UkraineAlarmProCard extends HTMLElement {
       const classes = ["bar", top?.day === i + 1 && "top", quality, selected && "selected"].filter(Boolean);
       return `<div class="${classes.join(" ")}" data-chart-item="${esc(entry.date)}" title="${esc(title)}"><i style="height:${(seconds ? Math.max(height, 2) : 0).toFixed(1)}%"></i></div>`;
     }).join("");
-    const hint = top ? `${t.max} ${label(top.day)} · ${span(t, top.seconds)}` : t.noAlerts;
+    let hint = t.noAlerts;
+    if (top) hint = `${t.max} ${label(top.day)} · ${span(t, top.seconds)}`;
+    else if (month.percentage === null || daily.every((day) => day.quality === "before_start")) hint = t.noData;
+    else if (daily.some((day) => (day.quality ?? month.quality) !== "complete")) hint = t.noObservedAlerts;
     const axis = [1, 8, 15, 22, 29].filter((day) => day <= days)
       .map((day) => `<span style="left:${(((day - 0.5) / days) * 100).toFixed(2)}%">${day}</span>`).join("");
     const title = `${name} · ${t.chartTitle}`;
@@ -798,8 +820,15 @@ class UkraineAlarmProCard extends HTMLElement {
       if (target.more) { this._moreInfo(target.more); return; }
       if (!target.entity) return;
       if (now || !this._hasAction("double_tap_action")) { this._act("tap", target.entity); return; }
-      if (pending) { clearTimeout(pending); pending = null; this._act("double_tap", target.entity); return; }
-      pending = setTimeout(() => { pending = null; this._act("tap", target.entity); }, DOUBLE_TAP_MS);
+      if (pending) {
+        const first = pending.entity;
+        clearTimeout(pending.timer);
+        pending = null;
+        if (first === target.entity) { this._act("double_tap", first); return; }
+        this._act("tap", first);
+      }
+      const timer = setTimeout(() => { pending = null; this._act("tap", target.entity); }, DOUBLE_TAP_MS);
+      pending = { entity: target.entity, timer };
     };
     card.addEventListener("click", (event) => {
       // The release that ends a hold is not also a tap.
@@ -913,24 +942,23 @@ class UkraineAlarmProCard extends HTMLElement {
   // a region or sensor still missing is looked up again on the next update.
   _list() {
     const hass = this._hass;
-    const cached = this._listCache;
-    const present = this._config.entities.filter((id) => hass.states[id]);
-    const found = (ids) => Object.values(ids).every((id) => id && hass.states[id]);
-    if (cached && cached.registry === hass.entities && cached.configured === this._config.entities &&
-        cached.rows.length === present.length && cached.rows.every(found) && found(cached.hubs)) return cached.rows;
-    const rows = present.map((alert) => {
+    if (this._listCache?.registry !== hass.entities || this._listCache?.configured !== this._config.entities) {
+      this._listCache = { registry: hass.entities, configured: this._config.entities, regions: new Map(), hubs: {} };
+    }
+    const { regions, hubs } = this._listCache;
+    resolveIds(hass, hubs, LIST_HUB_KEYS);
+    const rows = [];
+    for (const alert of this._config.entities) {
+      if (!hass.states[alert]) continue;
       const rid = regionIdOf(hass, alert);
-      return {
-        alert,
-        threat: sibling(hass, "threat", rid),
-        level: sibling(hass, "air_alert_level", rid),
-        started: sibling(hass, "alert_started", rid),
-        cleared: sibling(hass, "alert_cleared", rid),
-        percentage24h: sibling(hass, "alert_percentage_24h", rid),
-      };
-    });
-    const hubs = { stale: hub(hass, "data_stale"), mig: hub(hass, "mig_status"), ...countryHubs(hass) };
-    this._listCache = { registry: hass.entities, configured: this._config.entities, rows, hubs };
+      let cached = regions.get(alert);
+      if (!cached || cached.rid !== rid) {
+        cached = { rid, ids: { alert } };
+        regions.set(alert, cached);
+      }
+      resolveIds(hass, cached.ids, ROW_KEYS, rid);
+      rows.push(cached.ids);
+    }
     return rows;
   }
 
@@ -988,6 +1016,7 @@ class UkraineAlarmProCard extends HTMLElement {
     const hass = this._hass;
     const st = (id) => (id ? hass.states[id] : undefined);
     const alert = st(ids.alert);
+    const rid = regionIdOf(hass, ids.alert);
     const threat = st(ids.threat);
     const flags = {
       active: alert.state === "on",
@@ -1008,7 +1037,8 @@ class UkraineAlarmProCard extends HTMLElement {
       started: st(ids.started),
       cleared: st(ids.cleared),
       updated: st(ids.updated),
-      journal: this._stats?.rid === regionIdOf(hass, ids.alert) ? this._stats : null,
+      statsFailed: this._statsFailed?.rid === rid,
+      journal: this._stats?.rid === rid ? this._stats : null,
     };
   }
 
@@ -1082,6 +1112,7 @@ class UkraineAlarmProCard extends HTMLElement {
       const reasonsHtml = reasons ? `<div class="reasons">${esc(reasons)}</div>` : "";
       return `<div class="sec details">${chipsHtml}${reasonsHtml}</div>`;
     }
+    if (section === "stats" && view.statsFailed) return `<div class="sec stats" role="status">${esc(t.statsUnavailable)}</div>`;
     if (!view.journal) return "";
     const html = { timeline: this._timelineHtml, stats: this._statsHtml }[section].call(this, t, view.journal);
     const chart = section === "timeline" ? ` data-chart="timeline" role="group" tabindex="0" aria-label="${esc(t.timelineLabel)}"` : "";
@@ -1127,7 +1158,8 @@ const COUNTRY = [
   ["tactical_aviation", "mdi:airplane-takeoff"],
   ["missile_carriers", "mdi:ferry"],
 ];
-const countryHubs = (hass) => Object.fromEntries(COUNTRY.map(([key]) => [key, hub(hass, key)]));
+const LIST_HUB_KEYS = { stale: "data_stale", mig: "mig_status", ...Object.fromEntries(COUNTRY.map(([key]) => [key, key])) };
+const CARD_HUB_KEYS = { ...LIST_HUB_KEYS, updated: "last_update" };
 const countryChip = ([key, state, id, icon, parts]) => {
   const detail = esc(parts.filter(Boolean).join(" · "));
   return `<span class="ct ${key} ${esc(state)}" data-more="${esc(id)}" role="button" tabindex="0" title="${detail}" aria-label="${detail}">`
@@ -1228,6 +1260,7 @@ const STYLE = `<style>
   .lvl.red { color: var(--uap-red); }
   .lvl.yellow { color: color-mix(in srgb, var(--uap-yellow) 75%, var(--primary-text-color)); }
   .sec + .sec, .foot + .sec, .sec + .foot { margin-top: 10px; }
+  .stats[role="status"] { font-size: 12px; color: var(--secondary-text-color); }
   .sec.timeline + .sec.stats { margin-top: 6px; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 3px 8px; border-radius: 6px;

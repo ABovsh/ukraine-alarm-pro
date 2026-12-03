@@ -26,3 +26,10 @@ get_summary:
           options:
             - "1"
             - "7"
+    selector:
+      selector:
+        select:
+          translation_key: summary_section
+          options:
+            - typical
+            - timeline

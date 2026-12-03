@@ -190,7 +190,7 @@ hold_action:                        # необов'язково
 
 ### Сповіщення з подій
 
-Шаблон [сповіщень з подій](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FABovsh%2Fukraine-alarm-pro%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fukraine_alarm_pro%2Falert_notify_events.yaml) читає одну сутність `event.uap_<id>_event` і
+Шаблон [сповіщень з подій](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FABovsh%2Fukraine-alarm-pro%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fukraine_alarm_pro%2Falert_notify_events.yaml) читає одну або кілька сутностей `event.uap_<id>_event` і
 надсилає готові повідомлення українською або англійською:
 
 - «м. Київ: повітряна тривога з 14:32. Рівень: червоний. Причина: …»
@@ -202,7 +202,7 @@ hold_action:                        # необов'язково
 Щоб почати:
 
 1. Імпортуйте шаблон за посиланням вище й створіть з нього автоматизацію.
-2. У **Alert events** оберіть `event.uap_<id>_event` свого регіону, а в
+2. У **Alert events** оберіть `event.uap_<id>_event` одного чи кількох регіонів, а в
    **Message language** — мову повідомлень.
 3. Для потрібних подій задайте дію сповіщення з текстом `{{ message }}` і збережіть автоматизацію.
 
@@ -215,6 +215,10 @@ hold_action:                        # необов'язково
 
 Щоб перевірити дії без тривоги, імпортуйте [тестовий скрипт](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FABovsh%2Fukraine-alarm-pro%2Fblob%2Fmain%2Fblueprints%2Fscript%2Fukraine_alarm_pro%2Ftest_notification.yaml). Він надсилає
 повідомлення з позначкою «ТЕСТ» і не змінює сутностей тривоги, подій чи журналу.
+
+[Щоденний підсумок](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FABovsh%2Fukraine-alarm-pro%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fukraine_alarm_pro%2Fdaily_summary.yaml) у вибраний час надсилає кількість тривог і їхню
+загальну тривалість за сьогодні для одного регіону. Якщо частини дня немає в даних,
+повідомлення про це скаже.
 
 ### Попередній шаблон на сенсорах
 

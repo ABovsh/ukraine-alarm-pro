@@ -3,6 +3,34 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### ✨ Added
+
+- The event notification blueprint accepts several regions in one automation.
+- A daily summary blueprint: today's alert count and total duration for one
+  region at a chosen time.
+- Diagnostics keep the latest transition of each country-wide threat.
+
+### 🔧 Changed
+
+- The card and `get_summary` share the integration's own covered-time share, so
+  the card shows the same 24 h / 7 d figures as the sensors after a data gap.
+- `get_summary` takes an optional `selector` (`typical` or `timeline`); a card
+  that needs only that part no longer requests the full summary.
+- An unchanged alert map no longer rewrites the full snapshot file every
+  5 minutes; a small confirmation file is updated instead.
+- The card looks up its sensors faster on dashboards with many entities.
+
+### 🐛 Fixed
+
+- After a data gap, the card could show an alert share above 100 %.
+- A double tap on two different regions ran the double-tap action on the second
+  region.
+- The month chart said "no alerts" for a month with incomplete data.
+- The test notification no longer says there is no real alert.
+- The card shows "Statistics unavailable" when the journal cannot be read.
+
 ## [0.17.0] - 2026-11-30
 
 ### ✨ Added

@@ -1,0 +1,78 @@
+blueprint:
+  name: Ukraine Alarm Pro — daily alert summary
+  description: >-
+    Sends today's alert count and total duration for one region at the selected
+    local time. The message flags incomplete data for the day.
+
+
+    Use `{{ message }}` in your notification action.
+  domain: automation
+  source_url: https://github.com/ABovsh/ukraine-alarm-pro/blob/main/blueprints/automation/ukraine_alarm_pro/daily_summary.yaml
+  input:
+    event_entity:
+      name: Region
+      description: Select the region's `event.uap_<id>_event` entity.
+      selector:
+        entity:
+          filter:
+            - integration: ukraine_alarm_pro
+              domain: event
+    summary_time:
+      name: Time of day
+      selector:
+        time:
+    language:
+      name: Message language
+      default: uk
+      selector:
+        select:
+          options:
+            - label: Українська
+              value: uk
+            - label: English
+              value: en
+    notify_actions:
+      name: Notification actions
+      selector:
+        action:
+
+mode: single
+
+triggers:
+  - trigger: time
+    at: !input summary_time
+
+variables:
+  event_entity: !input event_entity
+  language: !input language
+  region_id: "{{ state_attr(event_entity, 'region_id') }}"
+
+conditions:
+  - condition: template
+    value_template: "{{ region_id is not none }}"
+
+actions:
+  - action: ukraine_alarm_pro.get_summary
+    data:
+      region_id: "{{ region_id }}"
+    response_variable: summary
+  - variables:
+      today: "{{ summary.calendar.today }}"
+      region: >-
+        {{ state_attr(event_entity, 'region_name') or
+           (('Регіон ' if language == 'uk' else 'Region ') ~ region_id) }}
+      duration: >-
+        {% set total = today.observed_duration_seconds %}
+        {% set hours = total // 3600 %}
+        {% set minutes = total % 3600 // 60 %}
+        {{- (hours ~ (' год ' if language == 'uk' else ' h ')) if hours else '' -}}
+        {{- minutes ~ (' хв' if language == 'uk' else ' min') -}}
+      message: >-
+        {% if language == 'uk' %}
+        {{ region }}. Тривог сьогодні: {{ today.count }}. Загальна тривалість: {{ duration }}.
+        {{- ' Підсумок охоплює лише час спостереження.' if today.quality != 'complete' else '' }}
+        {% else %}
+        {{ region }}. Alerts today: {{ today.count }}. Total duration: {{ duration }}.
+        {{- ' The summary covers only observed time.' if today.quality != 'complete' else '' }}
+        {% endif %}
+  - sequence: !input notify_actions

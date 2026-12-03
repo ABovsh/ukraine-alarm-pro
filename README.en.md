@@ -187,7 +187,7 @@ the usual length (at most once in 5 minutes); it reads the time since the all cl
 
 ### Notifications from events
 
-The [event notification blueprint](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FABovsh%2Fukraine-alarm-pro%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fukraine_alarm_pro%2Falert_notify_events.yaml) reads one `event.uap_<id>_event` entity and
+The [event notification blueprint](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FABovsh%2Fukraine-alarm-pro%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fukraine_alarm_pro%2Falert_notify_events.yaml) reads one or more `event.uap_<id>_event` entities and
 sends ready-made messages in Ukrainian or English, for example
 "м. Київ: air raid alert since 14:32. Level: red. Reason: …" or
 "м. Київ: all clear. Observed duration: 1 h 12 min."
@@ -195,7 +195,7 @@ sends ready-made messages in Ukrainian or English, for example
 To get started:
 
 1. Import the blueprint linked above and create an automation from it.
-2. In **Alert events**, select your region's `event.uap_<id>_event`, then choose
+2. In **Alert events**, select the `event.uap_<id>_event` of one or more regions, then choose
    **Message language**.
 3. For each event you want reported, add a notification action with `{{ message }}`
    as its message and save the automation.
@@ -209,6 +209,9 @@ connection-restored message is sent, not an all clear. Actions can use `message`
 
 To check the actions without an alert, import the [test script](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FABovsh%2Fukraine-alarm-pro%2Fblob%2Fmain%2Fblueprints%2Fscript%2Fukraine_alarm_pro%2Ftest_notification.yaml). It sends a
 message marked "TEST" and changes no alert entity, event or history.
+
+The [daily summary](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FABovsh%2Fukraine-alarm-pro%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fukraine_alarm_pro%2Fdaily_summary.yaml) sends today's alert count and total duration for one
+region at the time you choose. If part of the day has no data, the message says so.
 
 ### Earlier sensor-based blueprint
 

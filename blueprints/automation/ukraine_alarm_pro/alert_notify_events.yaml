@@ -1,9 +1,9 @@
 blueprint:
   name: Ukraine Alarm Pro — alert notifications from events
   description: >-
-    Sends ready-made Ukrainian or English messages from one region's
-    `event.uap_<id>_event`: alert start, escalation or a new threat, all clear,
-    stale data and resynchronization.
+    Sends ready-made Ukrainian or English messages from the selected regional
+    `event.uap_<id>_event` entities: alert start, escalation or a new threat,
+    all clear, stale data and resynchronization.
 
 
     Every message is built from the event payload, so rapid changes are
@@ -18,15 +18,16 @@ blueprint:
   source_url: https://github.com/ABovsh/ukraine-alarm-pro/blob/main/blueprints/automation/ukraine_alarm_pro/alert_notify_events.yaml
   input:
     region:
-      name: Region
+      name: Regions
       icon: mdi:map-marker-alert
       collapsed: false
       input:
         event_entity:
           name: Alert events
-          description: The region's `event.uap_<id>_event`.
+          description: Select one or more regional `event.uap_<id>_event` entities.
           selector:
             entity:
+              multiple: true
               filter:
                 - integration: ukraine_alarm_pro
                   domain: event
@@ -82,7 +83,8 @@ blueprint:
             action:
 
 mode: queued
-max: 10
+# Several regions can change in one map update; keep each message, in order.
+max: 100
 
 triggers:
   - trigger: state

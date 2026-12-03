@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import json
 import sys
 from pathlib import Path
 
@@ -59,26 +58,10 @@ async def check_page(session: aiohttp.ClientSession, map_url: str) -> tuple[str,
 
 
 async def check_ws(session: aiohttp.ClientSession, token: str, url: str) -> None:
-    transport = ws_mod.WsTransport(session)
-    pending: list[dict] = []
     async with asyncio.timeout(20):
         sock = await session.ws_connect(url)
         try:
-            await sock.send_str(json.dumps({"id": 1, "params": {"token": token}}))
-            await transport._recv_id(sock, 1, pending)
-            await sock.send_str(
-                json.dumps(
-                    {"id": 2, "method": ws_mod._METHOD_SUBSCRIBE, "params": {"channel": ws_mod.CHANNEL}}
-                )
-            )
-            await transport._recv_id(sock, 2, pending)
-            # The integration does not connect without an answer to this one.
-            await sock.send_str(
-                json.dumps(
-                    {"id": 3, "method": ws_mod._METHOD_HISTORY, "params": {"channel": ws_mod.CHANNEL}}
-                )
-            )
-            await transport._recv_id(sock, 3, pending)
+            await ws_mod.WsTransport.handshake(sock, token, [])
         finally:
             await sock.close()
 

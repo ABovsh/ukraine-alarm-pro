@@ -58,14 +58,19 @@ async def test_unchanged_snapshot_saved_with_confirmation_time(
     entry, push = await _setup(hass)
     coordinator = entry.runtime_data
     store = coordinator._store = FakeStore()
+    checkpoint = coordinator._confirmation_store = FakeStore()
     with patch.object(dt_util, "utcnow", return_value=T0):
         push(Snapshot())
         await coordinator.async_save_now()
     with patch.object(dt_util, "utcnow", return_value=T0 + timedelta(hours=7)):
         push(Snapshot())
         await coordinator.async_save_now()
-    assert store.saves == 2
-    assert store.data["confirmed_at"] == (T0 + timedelta(hours=7)).isoformat()
+    # 0.18: an unchanged map renews only the small checkpoint for its generation.
+    assert store.saves == 1
+    assert checkpoint.data == {
+        "generation": store.data["generation"],
+        "confirmed_at": (T0 + timedelta(hours=7)).isoformat(),
+    }
     with patch.object(dt_util, "utcnow", return_value=T0 + timedelta(hours=9)):
         push(
             parse_alert_payload(

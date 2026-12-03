@@ -42,6 +42,13 @@ COUNTRY_UNAVAILABLE_AFTER_SECONDS = 6 * 3600
 # automation reading them is blind exactly then.
 STORAGE_KEY = f"{DOMAIN}.snapshot"
 STORAGE_VERSION = 1
+
+
+def snapshot_confirmation_storage_key(entry_id: str) -> str:
+    """Key of the confirmation stored separately from the alert map."""
+    return f"{STORAGE_KEY}.confirmation.{entry_id}"
+
+
 # Restoring is about bridging a restart, not resurrecting yesterday's raid.
 RESTORE_MAX_AGE_SECONDS = 6 * 3600
 # The alert map changes ~750 times a day country-wide; coalesce the writes.

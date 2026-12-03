@@ -38,7 +38,7 @@ sequence:
       region: !input region
       language: !input language
       message: >-
-        {{ ('ТЕСТ. ' ~ region ~ ': повітряна тривога. Це перевірка сповіщень, реальної тривоги немає.')
+        {{ ('ТЕСТ. ' ~ region ~ ': перевірка сповіщень. Це тестове повідомлення, а не оголошення тривоги.')
            if language == 'uk' else
-           ('TEST. ' ~ region ~ ': air raid alert. This is a notification check, not a real alert.') }}
+           ('TEST. ' ~ region ~ ': notification check. This is a test message, not an alert announcement.') }}
   - sequence: !input test_actions

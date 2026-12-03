@@ -197,6 +197,14 @@
       }
     }
   },
+  "selector": {
+    "summary_section": {
+      "options": {
+        "typical": "Typical alert duration",
+        "timeline": "24-hour timeline"
+      }
+    }
+  },
   "services": {
     "get_history": {
       "name": "Get alert history",
@@ -219,6 +227,10 @@
         "region_id": {
           "name": "Region ID",
           "description": "ID of a monitored region, as in the entity IDs."
+        },
+        "selector": {
+          "name": "Summary section",
+          "description": "Select typical alert duration or the 24-hour timeline. Leave blank for the full summary."
         },
         "days": {
           "name": "Days",

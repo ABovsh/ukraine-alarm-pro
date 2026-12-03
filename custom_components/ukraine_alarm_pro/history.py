@@ -554,6 +554,7 @@ class AlertHistory:
             "region_id": region_id,
             "window_seconds": window_seconds,
             "percentage": percentage,
+            "covered_percentage": window["percentage"],
             "coverage_complete": complete,
             "quality": window["quality"],
             "threat_scope": "any_alert",

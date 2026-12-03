@@ -43,6 +43,7 @@ from .const import (
     SAVE_DELAY_SECONDS,
     STORAGE_KEY,
     STORAGE_VERSION,
+    snapshot_confirmation_storage_key,
 )
 from .coordinator import AlarmCoordinator
 from .history import (
@@ -75,6 +76,7 @@ _HISTORY_SCHEMA = vol.Schema(
 _SUMMARY_SCHEMA = vol.Schema(
     {
         vol.Required("region_id"): cv.string,
+        vol.Optional("selector"): vol.In(("typical", "timeline")),
         vol.Optional("days", default=1): vol.All(vol.Coerce(int), vol.In((1, 7))),
     }
 )
@@ -124,13 +126,18 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     async def _get_summary(call: ServiceCall) -> ServiceResponse:
         region_id = call.data["region_id"]
         coordinator = _coordinator(region_id)
+        selector = call.data.get("selector")
+        if selector == "typical":
+            return {"typical": coordinator.history.typical(region_id)}
+        day = coordinator.percentages.get((region_id, 86400))
+        timeline = {
+            "rolling_24h": day,
+            "rolling_calculated_at": day.get("calculated_at") if day else None,
+        }
+        if selector == "timeline":
+            return timeline
         result = coordinator.history.summary(region_id, call.data["days"])
-        result["rolling_24h"] = coordinator.percentages.get((region_id, 86400))
-        result["rolling_calculated_at"] = (
-            result["rolling_24h"].get("calculated_at")
-            if result["rolling_24h"]
-            else None
-        )
+        result.update(timeline)
         week = coordinator.percentages.get((region_id, 604800))
         result["rolling_7d"] = (
             {key: value for key, value in week.items() if key != "intervals"}
@@ -317,6 +324,9 @@ async def async_remove_entry(
         hass, HISTORY_STORAGE_VERSION, heartbeat_storage_key(entry.entry_id)
     ).async_remove()
     await Store(hass, STORAGE_VERSION, STORAGE_KEY).async_remove()
+    await Store(
+        hass, STORAGE_VERSION, snapshot_confirmation_storage_key(entry.entry_id)
+    ).async_remove()
 
 
 async def _async_reload_entry(

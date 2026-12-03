@@ -38,6 +38,10 @@ async def async_get_config_entry_diagnostics(
             key: asdict(threat) if (threat := coordinator.country_state(key)) else None
             for key in COUNTRY_THREATS
         },
+        "country_last_transitions": {
+            key: transition.copy()
+            for key, transition in coordinator.country_last_transitions.items()
+        },
         "configured_regions": {
             rid: {
                 "name": info.get("name"),

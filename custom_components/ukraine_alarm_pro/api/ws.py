@@ -82,9 +82,8 @@ class WsTransport:
             raise TransportError("map page has no centrifugo token/url (page changed?)")
         return token_m.group(1), url_m.group(1)
 
-    async def _recv_id(
-        self, ws: aiohttp.ClientWebSocketResponse, want: int, pending: list[dict]
-    ) -> dict:
+    @staticmethod
+    async def _recv_id(ws: aiohttp.ClientWebSocketResponse, want: int, pending: list[dict]) -> dict:
         """The reply to command `want`; publications batched with it go to `pending`."""
         for _ in range(20):
             msg = await ws.receive(timeout=30)
@@ -100,6 +99,22 @@ class WsTransport:
                 pending.append(frame)
         raise TransportError("no reply to command")
 
+    @classmethod
+    async def handshake(
+        cls, ws: aiohttp.ClientWebSocketResponse, token: str, pending: list[dict]
+    ) -> dict:
+        """Connect, subscribe and return the history reply, buffering pushes in pending."""
+        await ws.send_str(json.dumps({"id": 1, "params": {"token": token}}))
+        await cls._recv_id(ws, 1, pending)
+        await ws.send_str(
+            json.dumps({"id": 2, "method": _METHOD_SUBSCRIBE, "params": {"channel": CHANNEL}})
+        )
+        await cls._recv_id(ws, 2, pending)
+        await ws.send_str(
+            json.dumps({"id": 3, "method": _METHOD_HISTORY, "params": {"channel": CHANNEL}})
+        )
+        return await cls._recv_id(ws, 3, pending)
+
     async def stream(self) -> AsyncIterator[Snapshot]:
         """Connect and yield the initial snapshot, then every pushed update."""
         # Publications that arrived in the same frame as a command reply.
@@ -108,16 +123,7 @@ class WsTransport:
             token, ws_url = await self._mint_token()
             self._ws = await self._session.ws_connect(ws_url, heartbeat=25)
             ws = self._ws
-            await ws.send_str(json.dumps({"id": 1, "params": {"token": token}}))
-            await self._recv_id(ws, 1, pending)
-            await ws.send_str(
-                json.dumps({"id": 2, "method": _METHOD_SUBSCRIBE, "params": {"channel": CHANNEL}})
-            )
-            await self._recv_id(ws, 2, pending)
-            await ws.send_str(
-                json.dumps({"id": 3, "method": _METHOD_HISTORY, "params": {"channel": CHANNEL}})
-            )
-            history = await self._recv_id(ws, 3, pending)
+            history = await self.handshake(ws, token, pending)
         except (TimeoutError, aiohttp.ClientError, TransportError) as err:
             await self.close()
             if isinstance(err, TransportError):

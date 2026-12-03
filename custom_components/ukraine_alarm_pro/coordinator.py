@@ -9,6 +9,7 @@ from collections.abc import Callable
 from dataclasses import asdict
 from datetime import datetime
 from typing import Any
+from uuid import uuid4
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
@@ -27,6 +28,8 @@ from .const import (
     RESTORE_MAX_AGE_SECONDS,
     SAVE_DELAY_SECONDS,
     STALE_AFTER_SECONDS,
+    STORAGE_VERSION,
+    snapshot_confirmation_storage_key,
 )
 from .events import (
     EVENT_CLEARED,
@@ -84,7 +87,14 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
         self._last_push_monotonic: float | None = None
         self._country_monotonic: float | None = None
         self._store = store
+        self._confirmation_store = Store(
+            hass,
+            STORAGE_VERSION,
+            snapshot_confirmation_storage_key(entry.entry_id),
+            atomic_writes=True,
+        )
         self._saved_active: tuple | None = None
+        self._saved_generation: str | None = None
         self._saved_confirmed: datetime | None = None
         self.last_saved_at: datetime | None = None
         self._save_lock = asyncio.Lock()
@@ -108,6 +118,8 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
         self._mig_event_listeners: list = []
         self._country: dict[str, CountryThreat] | None = None
         self._country_announced: dict[str, str] = {}
+        self.country_last_transitions: dict[str, dict[str, Any]] = {}
+        entry.async_on_unload(self.country_last_transitions.clear)
         self._country_event_listeners: list[EventListener] = []
         self._region_detail_listeners: list = []
         self._views: dict[str, RegionView] = {}
@@ -144,23 +156,37 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
             return
         if not isinstance(stored, dict):
             return
-        written = dt_util.parse_datetime(str(stored.get("saved_at", "")))
-        if written is not None and written.tzinfo is not None:
+        written = _stored_datetime(stored.get("saved_at"))
+        if written is not None:
             self.last_saved_at = written
-        saved_at = dt_util.parse_datetime(
-            str(stored.get("confirmed_at", stored.get("saved_at", "")))
-        )
-        # A stamp without an offset was not written by us: ignore it rather
-        # than fail setup comparing it with an aware clock.
-        if saved_at is None or saved_at.tzinfo is None:
+        confirmed = _stored_datetime(stored.get("confirmed_at", stored.get("saved_at")))
+        generation = stored.get("generation")
+        if isinstance(generation, str) and generation:
+            try:
+                checkpoint = await self._confirmation_store.async_load()
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.debug("Snapshot confirmation unreadable: %s", err)
+            else:
+                if isinstance(checkpoint, dict):
+                    if checkpoint.get("generation") == generation:
+                        confirmed = _stored_datetime(checkpoint.get("confirmed_at")) or confirmed
+                    elif written is not None and confirmed is not None:
+                        # Fall back to the map's own stamp, bounded by its actual
+                        # reception in case the map was written after a feed outage.
+                        confirmed = min(written, confirmed)
+        if confirmed is None:
             return
-        age = (dt_util.utcnow() - saved_at).total_seconds()
+        age = (dt_util.utcnow() - confirmed).total_seconds()
         if not 0 <= age <= RESTORE_MAX_AGE_SECONDS:
             _LOGGER.debug("Stored alert map is %.0fs old — starting blank", age)
             return
         snap = _snapshot_from_store(stored)
         if snap is None:
             return
+        if isinstance(generation, str) and generation:
+            self._saved_active = (snap.signature, snap.names)
+            self._saved_generation = generation
+            self._saved_confirmed = confirmed
         _LOGGER.debug("Restored the alert map saved %.0fs ago", age)
         self.async_set_updated_data(snap)
 
@@ -203,8 +229,10 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
             if snap is None or confirmed is None:
                 return
             active = (snap.signature, snap.names)
+            generation = self._saved_generation
+            unchanged = generation is not None and active == self._saved_active
             if (
-                active == self._saved_active
+                unchanged
                 and self._saved_confirmed is not None
                 and 0
                 <= (confirmed - self._saved_confirmed).total_seconds()
@@ -212,15 +240,25 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
             ):
                 return
             try:
-                await self._store.async_save(self._store_data(snap, confirmed))
+                if unchanged:
+                    await self._confirmation_store.async_save({
+                        "generation": generation,
+                        "confirmed_at": confirmed.isoformat(),
+                    })
+                else:
+                    generation = uuid4().hex
+                    stored = self._store_data(snap, confirmed)
+                    stored["generation"] = generation
+                    await self._store.async_save(stored)
+                    self._saved_generation = generation
+                    self._saved_active = active
+                    self.last_saved_at = dt_util.utcnow()
             except Exception as err:  # noqa: BLE001
                 log = _LOGGER.debug if self._save_failed else _LOGGER.warning
                 log("Could not save alert snapshot; will retry: %s", err)
                 self._save_failed = True
                 return
-            self._saved_active = active
             self._saved_confirmed = confirmed
-            self.last_saved_at = dt_util.utcnow()
             self._save_failed = False
 
     async def _async_update_data(self) -> Snapshot:
@@ -358,21 +396,38 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
             self._country_announced[key] = current.status
             if previous is None or previous == current.status:
                 continue
-            # A launch flag dropping while a threat persists is not a new start.
-            if previous == "launch" and current.status == "active":
-                continue
             event_type = {
                 "none": EVENT_CLEARED,
                 "active": EVENT_STARTED,
                 "launch": EVENT_LAUNCH,
             }[current.status]
+            # A launch flag dropping while a threat persists is not a new start.
+            if previous == "launch" and current.status == "active":
+                event_type = None
+            origin = ORIGIN_LIVE if key in previous_country else ORIGIN_RECOVERY
+            try:
+                datetime.fromisoformat(current.since)
+            except ValueError:
+                timestamp_usable = False
+            else:
+                timestamp_usable = True
+            self.country_last_transitions[key] = {
+                "previous": previous,
+                "current": current.status,
+                "timestamp_usable": timestamp_usable,
+                "event_type": event_type,
+                "origin": origin,
+                "observed_at": dt_util.utcnow().isoformat(),
+            }
+            if event_type is None:
+                continue
             payload = {
                 "schema_version": SCHEMA_VERSION,
                 "threat": key,
                 "previous": previous,
                 "current": current.status,
                 "since": current.since,
-                "origin": ORIGIN_LIVE if key in previous_country else ORIGIN_RECOVERY,
+                "origin": origin,
             }
             for listener in tuple(self._country_event_listeners):
                 listener(event_type, payload)
@@ -583,6 +638,17 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
                 self.percentages[(rid, seconds)]["calculated_at"] = now.isoformat()
         for listener in tuple(self._percentage_listeners):
             listener()
+
+
+def _stored_datetime(value: Any) -> datetime | None:
+    """Read an offset-aware timestamp from a storage record."""
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else None
 
 
 def _snapshot_from_store(stored: dict[str, Any]) -> Snapshot | None:
