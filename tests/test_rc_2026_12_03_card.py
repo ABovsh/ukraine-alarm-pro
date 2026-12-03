@@ -168,7 +168,8 @@ def test_selector_action_metadata():
         strings = json.loads(path.read_text())
         assert set(strings["selector"][translation]["options"]) == {"typical", "timeline"}
         label = strings["services"]["get_summary"]["fields"]["selector"]
-        assert label["name"] and label["description"]
+        assert label["name"]
+        assert label["description"]
 
 
 async def test_auto_discovery_waits_for_registry(page):

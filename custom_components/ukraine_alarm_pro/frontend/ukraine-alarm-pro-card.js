@@ -501,6 +501,20 @@ class UkraineAlarmProCard extends HTMLElement {
     return this._on(section) && !this._config.hide.includes(`${section}.${item}`);
   }
 
+  // The smallest journal answer this card shows: the full summary, one part of
+  // it, the last episode for "quiet since", or nothing.
+  _journalPart(ids) {
+    const alertOn = this._hass.states[ids.alert].state === "on";
+    const typical = alertOn && this._shows("status", "typical");
+    const timeline = this._on("timeline");
+    const quietTimer = !alertOn && this._shows("status", "timer");
+    const needsEpisode = quietTimer && !known(this._hass.states[ids.cleared]);
+    if (this._on("stats") || (timeline && (typical || needsEpisode))) return "full";
+    if (timeline) return "timeline";
+    if (typical) return "typical";
+    return quietTimer && !ids.cleared ? "history" : null;
+  }
+
   // Statistics come from the journal services: fetched again after every alert
   // event, and on a timer so ongoing durations and the 24 h window move.
   _maybeRefresh() {
@@ -509,18 +523,8 @@ class UkraineAlarmProCard extends HTMLElement {
     const ids = this._entities();
     const rid = ids && regionIdOf(this._hass, ids.alert);
     if (!rid) return;
-    const alertOn = this._hass.states[ids.alert].state === "on";
-    const typical = alertOn && this._shows("status", "typical");
-    const timeline = this._on("timeline");
-    const quietTimer = !alertOn && this._shows("status", "timer");
-    const needsEpisode = quietTimer && !known(this._hass.states[ids.cleared]);
-    let section;
-    if (this._on("stats") || (timeline && (typical || needsEpisode))) {
-      section = "full";
-    } else if (timeline) section = "timeline";
-    else if (typical) section = "typical";
-    else if (quietTimer && !ids.cleared) section = "history";
-    else return;
+    const section = this._journalPart(ids);
+    if (!section) return;
     if (this._statsFailed?.rid === rid && Date.now() - this._statsFailed.at < STATS_RETRY) return;
     const event = ids.event ? this._hass.states[ids.event] : undefined;
     const percentages = [ids.percentage24h, ids.percentage7d].map((id) => this._hass.states[id]?.last_updated).join("|");
@@ -952,7 +956,7 @@ class UkraineAlarmProCard extends HTMLElement {
       if (!hass.states[alert]) continue;
       const rid = regionIdOf(hass, alert);
       let cached = regions.get(alert);
-      if (!cached || cached.rid !== rid) {
+      if (cached?.rid !== rid) {
         cached = { rid, ids: { alert } };
         regions.set(alert, cached);
       }
@@ -1112,6 +1116,10 @@ class UkraineAlarmProCard extends HTMLElement {
       const reasonsHtml = reasons ? `<div class="reasons">${esc(reasons)}</div>` : "";
       return `<div class="sec details">${chipsHtml}${reasonsHtml}</div>`;
     }
+    return this._journalHtml(section, t, view);
+  }
+
+  _journalHtml(section, t, view) {
     if (section === "stats" && view.statsFailed) return `<div class="sec stats" role="status">${esc(t.statsUnavailable)}</div>`;
     if (!view.journal) return "";
     const html = { timeline: this._timelineHtml, stats: this._statsHtml }[section].call(this, t, view.journal);
