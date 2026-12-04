@@ -14,8 +14,9 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### 🔧 Changed
 
-- The card and `get_summary` share the integration's own covered-time share, so
-  the card shows the same 24 h / 7 d figures as the sensors after a data gap.
+- After a data gap, the card takes the 24 h / 7 d share of covered time from
+  the integration (`covered_percentage` in `get_summary`) instead of computing
+  it itself.
 - `get_summary` takes an optional `selector` (`typical` or `timeline`); a card
   that needs only that part no longer requests the full summary.
 - An unchanged alert map no longer rewrites the full snapshot file every
