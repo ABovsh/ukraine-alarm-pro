@@ -206,6 +206,10 @@
     }
   },
   "services": {
+    "get_support_summary": {
+      "name": "Get support summary",
+      "description": "Returns a local preview with coarse data freshness and storage status. Review it before sharing."
+    },
     "get_history": {
       "name": "Get alert history",
       "description": "Returns the observed alert episodes of a monitored region, newest first.",
@@ -240,6 +244,9 @@
     }
   },
   "exceptions": {
+    "no_loaded_entry": {
+      "message": "Set up and enable Ukraine Alarm Pro to get a support summary."
+    },
     "unknown_region": {
       "message": "Region {region_id} is not monitored by Ukraine Alarm Pro."
     }

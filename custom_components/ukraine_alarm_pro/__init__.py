@@ -9,19 +9,14 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
-import voluptuous as vol
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
-from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import (
     HomeAssistant,
-    ServiceCall,
-    ServiceResponse,
-    SupportsResponse,
     callback,
 )
-from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
@@ -51,7 +46,9 @@ from .history import (
     heartbeat_storage_key,
     history_storage_key,
 )
+from .journal import async_register_journal
 from .models import Snapshot
+from .support import async_register_support_summary
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -62,24 +59,6 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 # The dashboard card ships with the integration: nothing to add by hand.
 CARD_URL = f"/{DOMAIN}/ukraine-alarm-pro-card.js"
 CARD_PATH = Path(__file__).parent / "frontend" / "ukraine-alarm-pro-card.js"
-
-SERVICE_GET_HISTORY = "get_history"
-SERVICE_GET_SUMMARY = "get_summary"
-_HISTORY_SCHEMA = vol.Schema(
-    {
-        vol.Required("region_id"): cv.string,
-        vol.Optional("limit", default=20): vol.All(
-            vol.Coerce(int), vol.Range(min=1, max=100)
-        ),
-    }
-)
-_SUMMARY_SCHEMA = vol.Schema(
-    {
-        vol.Required("region_id"): cv.string,
-        vol.Optional("selector"): vol.In(("typical", "timeline")),
-        vol.Optional("days", default=1): vol.All(vol.Coerce(int), vol.In((1, 7))),
-    }
-)
 
 # Unique-id suffixes of the per-region entities, for the deselection purge.
 REGION_ENTITY_KINDS = (
@@ -95,7 +74,7 @@ REGION_ENTITY_KINDS = (
 
 
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
-    """Register the history actions and the dashboard card once."""
+    """Register the actions, journal command and dashboard card once."""
 
     async def _register_card(_event=None) -> None:
         # Lovelace resources exist only once the frontend has set up.
@@ -106,62 +85,8 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     else:
         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _register_card)
 
-    def _coordinator(region_id: str) -> AlarmCoordinator:
-        for entry in hass.config_entries.async_entries(DOMAIN):
-            if entry.state is ConfigEntryState.LOADED and region_id in entry.data.get(
-                CONF_REGIONS, {}
-            ):
-                return entry.runtime_data
-        raise ServiceValidationError(
-            translation_domain=DOMAIN,
-            translation_key="unknown_region",
-            translation_placeholders={"region_id": region_id},
-        )
-
-    async def _get_history(call: ServiceCall) -> ServiceResponse:
-        region_id = call.data["region_id"]
-        history = _coordinator(region_id).history
-        return {"episodes": history.history(region_id, call.data["limit"])}
-
-    async def _get_summary(call: ServiceCall) -> ServiceResponse:
-        region_id = call.data["region_id"]
-        coordinator = _coordinator(region_id)
-        selector = call.data.get("selector")
-        if selector == "typical":
-            return {"typical": coordinator.history.typical(region_id)}
-        day = coordinator.percentages.get((region_id, 86400))
-        timeline = {
-            "rolling_24h": day,
-            "rolling_calculated_at": day.get("calculated_at") if day else None,
-        }
-        if selector == "timeline":
-            return timeline
-        result = coordinator.history.summary(region_id, call.data["days"])
-        result.update(timeline)
-        week = coordinator.percentages.get((region_id, 604800))
-        result["rolling_7d"] = (
-            {key: value for key, value in week.items() if key != "intervals"}
-            if week
-            else None
-        )
-        result["last_episode"] = coordinator.history.history(region_id, 1)
-        result["calendar"] = coordinator.history.calendar(region_id)
-        return result
-
-    hass.services.async_register(
-        DOMAIN,
-        SERVICE_GET_HISTORY,
-        _get_history,
-        schema=_HISTORY_SCHEMA,
-        supports_response=SupportsResponse.ONLY,
-    )
-    hass.services.async_register(
-        DOMAIN,
-        SERVICE_GET_SUMMARY,
-        _get_summary,
-        schema=_SUMMARY_SCHEMA,
-        supports_response=SupportsResponse.ONLY,
-    )
+    async_register_journal(hass)
+    await async_register_support_summary(hass)
     return True
 
 

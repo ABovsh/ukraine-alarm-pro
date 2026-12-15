@@ -108,6 +108,7 @@ class TransportSupervisor:
         self._last_check: float | None = None
         self._started_at: float | None = None
         self._last_snap: Snapshot | None = None
+        self.snapshot_source: str | None = None
         # Local receipt order, bumped for every accepted snapshot — identical
         # ones included. It orders our own awaits, not the provider's data.
         self.snapshot_revision = 0
@@ -124,10 +125,11 @@ class TransportSupervisor:
     def set_mode_listener(self, listener: Callable[[str], None]) -> None:
         self._mode_listener = listener
 
-    def _emit(self, snap: Snapshot) -> None:
+    def _emit(self, snap: Snapshot, *, source: str = MODE_WS) -> None:
         self.snapshot_revision += 1
         self._last_success = time.monotonic()
         self._last_snap = snap
+        self.snapshot_source = source
         if self._listener is not None:
             self._listener(snap)
 
@@ -141,7 +143,7 @@ class TransportSupervisor:
         if not self._running or revision != self.snapshot_revision:
             _LOGGER.debug("Discarded an HTTP snapshot superseded while in flight")
             return False
-        self._emit(snap)
+        self._emit(snap, source=self.poll_source)
         return True
 
     async def start(self, task_factory: TaskFactory | None = None) -> None:

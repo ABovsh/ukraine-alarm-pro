@@ -512,7 +512,17 @@ existing statistics rows stay.
 
 ## Diagnostics
 
-Download diagnostics from the integration menu under
+For a support request, open **Developer tools → Actions**, select **Get support summary**
+(`ukraine_alarm_pro.get_support_summary`) and run it without inputs. The action returns a
+preview you can review and copy. It sends nothing outside Home Assistant.
+
+The preview includes software versions, the transport and source category, a broad
+freshness band for the monitored regions, country-wide data availability, snapshot save
+status and a region-count band. It omits region and entity identifiers, locations, exact
+times, URLs, alert details and raw errors. Review the response before sharing because
+unusual combinations can still be identifying.
+
+Download full diagnostics from the integration menu under
 **Settings → Devices & services → Ukraine Alarm Pro**. The file includes the data channel,
 age of the last data, exact reception time and separate snapshot write time, selected
 regions and active alerts with full reasons.
@@ -520,7 +530,7 @@ There are no API keys, but the selected regions may reveal places you are intere
 review the file before publishing it.
 
 If the problem persists, [open an issue](https://github.com/ABovsh/ukraine-alarm-pro/issues)
-with your integration and Home Assistant versions, a description and relevant diagnostics.
+with a description and the support summary or relevant excerpts from full diagnostics.
 
 ## Updating
 

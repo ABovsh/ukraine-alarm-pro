@@ -11,6 +11,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 - A daily summary blueprint: today's alert count and total duration for one
   region at a chosen time.
 - Diagnostics keep the latest transition of each country-wide threat.
+- Preview a support summary with coarse freshness and save status without
+  sharing your monitored places or detailed logs.
 
 ### 🔧 Changed
 
@@ -22,6 +24,9 @@ This project follows [Semantic Versioning](https://semver.org/).
 - An unchanged alert map no longer rewrites the full snapshot file every
   5 minutes; a small confirmation file is updated instead.
 - The card looks up its sensors faster on dashboards with many entities.
+- Large journals take less time to update the 24-hour and 7-day shares.
+- Dashboard history refreshes avoid service-call events when the integration
+  supports direct reads.
 
 ### 🐛 Fixed
 

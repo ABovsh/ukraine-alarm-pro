@@ -2,7 +2,7 @@
  * Ukraine Alarm Pro card — shipped with the integration, no HACS frontend
  * resource needed. Pick a region's alert sensor; with one region the card
  * finds it on its own. Durations tick in the browser and statistics come from
- * the integration's journal services, so nothing is written to the recorder.
+ * the integration's local journal.
  */
 const DOMAIN = "ukraine_alarm_pro";
 const CARD = "ukraine-alarm-pro-card";
@@ -299,32 +299,74 @@ const STATS_RETRY = 120000;
 // One cache per HA connection: multiple cards share both in-flight calls and
 // answers. It disappears with the connection and never crosses HA instances.
 const requestCaches = new WeakMap();
-function sharedRequest(hass, rid, section, trigger, maxAge) {
+function journalCache(hass) {
   const owner = hass.connection || hass.callWS;
-  let cache = requestCaches.get(owner);
-  if (!cache) { cache = new Map(); requestCaches.set(owner, cache); }
+  let connection = requestCaches.get(owner);
+  if (!connection) {
+    connection = { current: { requests: new Map() } };
+    requestCaches.set(owner, connection);
+    // HA can reconnect with the same connection object, including after a restart.
+    hass.connection?.addEventListener?.("ready", () => {
+      connection.current = { requests: new Map() };
+    });
+  }
+  return connection.current;
+}
+
+async function journalAction(hass, rid, section, data) {
+  const history = section === "history";
+  const call = (serviceData) => hass.callWS({ type: "call_service", domain: DOMAIN,
+    service: history ? "get_history" : "get_summary", service_data: { region_id: rid, ...serviceData },
+    return_response: true });
+  const selector = !history && section !== "full" ? section : null;
+  try {
+    return (await call(selector ? { ...data, selector } : data)).response;
+  } catch (error) {
+    // The dashboard JS can update before the Python action schema does.
+    if (!selector || error?.code !== "invalid_format"
+      || !/extra keys not allowed.*\bselector\b/.test(error.message)) throw error;
+    return (await call(data)).response;
+  }
+}
+
+async function readJournal(hass, cache, rid, section) {
+  const data = section === "history" ? { limit: 1 } : { days: 7 };
+  const action = () => journalAction(hass, rid, section, data);
+  const direct = () => hass.callWS({ type: `${DOMAIN}/journal`, region_id: rid, section, ...data });
+  if (cache.support) {
+    const supported = await cache.support;
+    if (supported !== undefined) return supported ? direct() : action();
+    return readJournal(hass, cache, rid, section);
+  }
+  // Use the first real read as the probe. Other sections wait for this answer.
+  const first = direct();
+  cache.support = first.then(() => true, error => {
+    if (typeof error?.code === "string") return error.code !== "unknown_command";
+    // A lost connection cannot tell us which commands the server supports.
+    cache.support = undefined;
+    return undefined;
+  });
+  try {
+    return await first;
+  } catch (error) {
+    if (error?.code !== "unknown_command") throw error;
+    return action();
+  }
+}
+
+function sharedRequest(hass, cache, rid, section, trigger, maxAge) {
   const key = `${rid}|${section}`;
-  const previous = cache.get(key);
+  const previous = cache.requests.get(key);
   if (!previous?.failed && previous?.trigger === trigger && Date.now() - previous.fetched < maxAge) return previous.promise;
   if (previous?.pending && previous.trigger === trigger) return previous.promise;
   if (previous?.failed && Date.now() - previous.fetched < STATS_RETRY) return previous.promise;
   const record = { trigger, fetched: Date.now(), pending: true };
-  const history = section === "history";
-  const data = history ? { limit: 1 } : { days: 7 };
-  if (!history && section !== "full") data.selector = section;
-  const call = (serviceData) => hass.callWS({ type: "call_service", domain: DOMAIN,
-    service: history ? "get_history" : "get_summary", service_data: { region_id: rid, ...serviceData },
-    return_response: true });
-  // An update serves this file at once, but the integration's Python (and so
-  // the action schema) changes only on restart; before 0.18 the schema has no
-  // `selector`. The full summary carries every selected part.
-  const { selector, ...full } = data;
-  record.promise = (selector ? call(data).catch(() => call(full)) : call(data)).then(({ response }) => history
+  record.promise = readJournal(hass, cache, rid, section).then((response) => section === "history"
       ? { summary: null, episodes: response.episodes || [] }
       : { summary: response, episodes: response.last_episode || [] })
     .catch((error) => { record.failed = true; throw error; })
     .finally(() => { record.pending = false; record.fetched = Date.now(); });
-  cache.set(key, record);
+  cache.requests.set(key, record);
   return record.promise;
 }
 
@@ -515,16 +557,25 @@ class UkraineAlarmProCard extends HTMLElement {
     return quietTimer && !ids.cleared ? "history" : null;
   }
 
-  // Statistics come from the journal services: fetched again after every alert
+  // Statistics come from the journal: fetched again after every alert
   // event, and on a timer so ongoing durations and the 24 h window move.
   _maybeRefresh() {
     // The list reads entity states only; it never calls the journal.
-    if (!this._hass || !this._config || this._config.entities || this._loading || !this._visible()) return;
+    if (!this._hass || !this._config || this._config.entities || !this._visible()) return;
     const ids = this._entities();
     const rid = ids && regionIdOf(this._hass, ids.alert);
     if (!rid) return;
     const section = this._journalPart(ids);
     if (!section) return;
+    const cache = journalCache(this._hass);
+    if (this._journalCache !== cache) {
+      this._journalCache = cache;
+      this._generation = (this._generation || 0) + 1;
+      this._loading = false;
+      this._stats = null;
+      this._statsFailed = null;
+    }
+    if (this._loading) return;
     if (this._statsFailed?.rid === rid && Date.now() - this._statsFailed.at < STATS_RETRY) return;
     const event = ids.event ? this._hass.states[ids.event] : undefined;
     const percentages = [ids.percentage24h, ids.percentage7d].map((id) => this._hass.states[id]?.last_updated).join("|");
@@ -535,7 +586,7 @@ class UkraineAlarmProCard extends HTMLElement {
     if (this._stats?.trigger === trigger && age < maxAge) return;
     const generation = this._generation;
     this._loading = true;
-    sharedRequest(this._hass, rid, section, trigger, maxAge)
+    sharedRequest(this._hass, cache, rid, section, trigger, maxAge)
       .then((result) => {
         if (generation !== this._generation) return;
         this._stats = { rid, trigger, fetched: Date.now(), ...result };

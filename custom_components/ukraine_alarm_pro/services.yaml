@@ -33,3 +33,4 @@ get_summary:
           options:
             - typical
             - timeline
+get_support_summary: {}

@@ -139,7 +139,9 @@ window.makeHass = () => {
     longest_duration_seconds: 3000, average_duration_seconds: 2700 };
   const episode = { observed_started_at: new Date(Date.now()-7200000).toISOString(), observed_cleared_at: new Date(Date.now()-3600000).toISOString() };
   return { states, entities, connection: window.connection, language: "en", locale: { language: "en" }, config: { time_zone: "Europe/Kyiv" },
-    callWS: async (request) => { window.calls.push(request); return { response: request.service === "get_summary"
+    callWS: async (request) => {
+      if (request.type === "ukraine_alarm_pro/journal") throw { code: "unknown_command" };
+      window.calls.push(request); return { response: request.service === "get_summary"
       ? { rolling_24h: day, rolling_7d: week, rolling_calculated_at: new Date(Date.now()).toISOString(), last_episode: [episode],
           calendar: { today: { ...period, start: new Date(Date.now()-3600000).toISOString(), count: 2, percentage: 12.5 },
                       month: { ...period, start: new Date(Date.now()-86400000).toISOString(), count: 40, percentage: 8.1, daily: [] } } }

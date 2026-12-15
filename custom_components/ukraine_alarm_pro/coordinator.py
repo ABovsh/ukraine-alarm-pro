@@ -631,11 +631,9 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
     ) -> None:
         now = dt_util.utcnow()
         for rid in self._regions if region_ids is None else region_ids:
-            for seconds in (86400, 604800):
-                self.percentages[(rid, seconds)] = self.history.rolling(
-                    rid, seconds, now=now
-                )
-                self.percentages[(rid, seconds)]["calculated_at"] = now.isoformat()
+            for seconds, result in self.history.rolling_pair(rid, now=now).items():
+                self.percentages[(rid, seconds)] = result
+                result["calculated_at"] = now.isoformat()
         for listener in tuple(self._percentage_listeners):
             listener()
 

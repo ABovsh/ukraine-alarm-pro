@@ -12,12 +12,13 @@ import asyncio
 import logging
 import statistics
 import uuid
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterable
 from copy import deepcopy
 from datetime import datetime, timedelta
 from functools import lru_cache
-from typing import Any
+from itertools import pairwise
+from typing import Any, NamedTuple
 
 from homeassistant.util import dt as dt_util
 
@@ -47,11 +48,18 @@ _FIELDS = (
 BRIDGEABLE_GAP_SECONDS = 300
 # A rolling share is still reported when its gaps stay under this part of the window.
 SMALL_GAP_SHARE = 0.01
+ROLLING_WINDOWS = (86400, 604800)
 # "Usually lasts": closed alerts of the last TYPICAL_DAYS, from TYPICAL_MIN_ALERTS on.
 TYPICAL_DAYS = 90
 TYPICAL_MIN_ALERTS = 10
 # The first snapshot after a gap stamps any transition at the gap's end.
 _EDGE_TOLERANCE = timedelta(seconds=60)
+
+
+class _WindowInputs(NamedTuple):
+    spans: list[tuple[datetime, datetime]]
+    gaps: list[tuple[datetime, datetime]]
+    opened: datetime | None
 
 
 def history_storage_key(entry_id: str) -> str:
@@ -129,6 +137,9 @@ class AlertHistory:
         self._saved_version = 0
         self._flush_lock = asyncio.Lock()
         self._index: dict[str, list[dict[str, Any]]] = {}
+        # Only regions with ordered, non-overlapping closed episodes can
+        # be sliced by both start and end. Keep the original order for all reads.
+        self._ordered_regions: set[str] = set()
         self._last_prune_day = None
         self._live_since: dict[str, str] = {}
         self._confirmed: dict[str, str] = {}
@@ -221,6 +232,7 @@ class AlertHistory:
             self._version += 1
         await self._async_load_heartbeat()
         self._index = {}
+        self._ordered_regions.clear()
         for ep in self._completed:
             self._index.setdefault(ep["region_id"], []).append(ep)
         self._prune()
@@ -326,7 +338,12 @@ class AlertHistory:
             episode["observed_cleared_at"] = at
             finished = self._active.pop(region_id)
             self._completed.append(finished)
-            self._index.setdefault(region_id, []).append(finished)
+            episodes = self._index.setdefault(region_id, [])
+            if not episodes:
+                self._ordered_regions.add(region_id)
+            elif _parse(episodes[-1]["observed_cleared_at"]) > _parse(finished["observed_started_at"]):
+                self._ordered_regions.discard(region_id)
+            episodes.append(finished)
         else:
             return
         self._version += 1
@@ -394,6 +411,13 @@ class AlertHistory:
                 ).isoformat()
             kept = episodes[-self._max_episodes :]
             self._index[rid] = kept
+            if all(
+                _parse(earlier["observed_cleared_at"]) <= _parse(later["observed_started_at"])
+                for earlier, later in pairwise(kept)
+            ):
+                self._ordered_regions.add(rid)
+            else:
+                self._ordered_regions.discard(rid)
             changed |= len(kept) != len(previous)
         if daily:
             for target in (self._gaps, self._official_spans):
@@ -541,8 +565,32 @@ class AlertHistory:
     ) -> dict[str, Any]:
         """Fixed UTC-second window, union of intervals, honest quality metadata."""
         now = (now or self._now()).astimezone(dt_util.UTC)
+        lo = now - timedelta(seconds=window_seconds)
+        episodes = self._rolling_episodes(region_id, lo, now)
+        shared = self._window_inputs(region_id, now, episodes)
+        return self._rolling(region_id, window_seconds, now, episodes, shared)
+
+    def rolling_pair(
+        self, region_id: str, *, now: datetime
+    ) -> dict[int, dict[str, Any]]:
+        """Prepare the 24-hour and seven-day inputs at one instant."""
+        now = now.astimezone(dt_util.UTC)
+        episodes = self._rolling_episodes(
+            region_id, now - timedelta(seconds=ROLLING_WINDOWS[-1]), now
+        )
+        shared = self._window_inputs(region_id, now, episodes)
+        return {
+            seconds: self._rolling(region_id, seconds, now, episodes, shared)
+            for seconds in ROLLING_WINDOWS
+        }
+
+    def _rolling(
+        self, region_id: str, window_seconds: int, now: datetime,
+        episodes: list[dict[str, Any]], shared: _WindowInputs,
+    ) -> dict[str, Any]:
         window = self._window(
-            region_id, now - timedelta(seconds=window_seconds), now, now=now
+            region_id, now - timedelta(seconds=window_seconds), now, now=now,
+            shared=shared, episodes=episodes,
         )
         complete = window["coverage_complete"]
         gap = window["gap_seconds"]
@@ -575,7 +623,7 @@ class AlertHistory:
         today = dt_util.as_local(now).date()
         day_start = dt_util.start_of_local_day(today)
         month_start = dt_util.start_of_local_day(today.replace(day=1))
-        shared = (self._spans(region_id, now), self._unbridged_gaps(region_id))
+        shared = self._window_inputs(region_id, now)
         month = self._window(region_id, month_start, now, now=now, render=False, shared=shared)
         bounds = [
             dt_util.start_of_local_day(month_start.date() + timedelta(days=offset))
@@ -599,12 +647,9 @@ class AlertHistory:
         coverage_start = self._coverage_floor(region_id)
         retained = _parse(self._retained_from.get(region_id))
         confirmed = _parse(self._confirmed.get(region_id))
-        gaps = shared[1].copy()
-        opened = _parse(self._open_gaps.get(region_id))
-        if opened is None and region_id in self._resync:
-            opened = confirmed
-        if opened is not None:
-            gaps.append((opened, now))
+        gaps = shared.gaps
+        if shared.opened is None and confirmed is not None and region_id in self._resync:
+            gaps = [*gaps, (confirmed, now)]
         for bucket, lo, hi in zip(daily, bounds, bounds[1:], strict=False):
             bucket["observed_duration_seconds"] = round(bucket["observed_duration_seconds"])
             if coverage_start is None or (lo < hi <= coverage_start):
@@ -650,7 +695,7 @@ class AlertHistory:
         the journal's start, which predates per-region tracking.
         """
         own = _parse(self._live_since.get(region_id))
-        if own is None and not self._episodes(region_id):
+        if own is None and not (self._index.get(region_id) or region_id in self._active):
             return None
         first = min(filter(None, map(_parse, self._live_since.values())), default=None)
         if own is not None and first is not None and own > first:
@@ -668,16 +713,49 @@ class AlertHistory:
             default=None,
         )
 
-    def _spans(self, region_id: str, now: datetime) -> list[tuple[datetime, datetime]]:
+    def _rolling_episodes(
+        self, region_id: str, lo: datetime, hi: datetime
+    ) -> list[dict[str, Any]]:
+        closed = self._index.get(region_id, [])
+        if region_id in self._ordered_regions:
+            # End rather than start determines the lower bound, including any
+            # episode already underway when the window starts.
+            first = bisect_right(closed, lo, key=lambda ep: _parse(ep["observed_cleared_at"]))
+            stop = bisect_left(closed, hi, lo=first, key=lambda ep: _parse(ep["observed_started_at"]))
+            selected = closed[first:stop]
+        else:
+            selected = [
+                ep for ep in closed
+                if _parse(ep["observed_started_at"]) < hi
+                and _parse(ep["observed_cleared_at"]) > lo
+            ]
+        active = self._active.get(region_id)
+        if active is not None and _parse(active["observed_started_at"]) < hi:
+            selected.append(active)
+        return selected
+
+    def _spans(
+        self, region_id: str, now: datetime, episodes: list[dict[str, Any]] | None = None
+    ) -> list[tuple[datetime, datetime]]:
         """Journal episodes and official intervals; an open episode runs until `now`."""
         spans = [
             (_parse(ep["observed_started_at"]), _parse(ep["observed_cleared_at"]) or now)
-            for ep in self._episodes(region_id)
+            for ep in (self._episodes(region_id) if episodes is None else episodes)
         ]
         spans.extend(
             (_parse(a), _parse(b)) for a, b in self._official_spans.get(region_id, [])
         )
         return spans
+
+    def _window_inputs(
+        self, region_id: str, now: datetime, episodes: list[dict[str, Any]] | None = None
+    ) -> _WindowInputs:
+        spans = self._spans(region_id, now, episodes)
+        gaps = self._unbridged_gaps(region_id)
+        opened = _parse(self._open_gaps.get(region_id))
+        if opened is not None:
+            gaps.append((opened, now))
+        return _WindowInputs(spans, gaps, opened)
 
     def _window(
         self,
@@ -687,14 +765,14 @@ class AlertHistory:
         *,
         now: datetime,
         render: bool = True,
-        shared: tuple[list, list] | None = None,
+        shared: _WindowInputs | None = None,
+        episodes: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """Union of intervals within [lo, hi]; an open alert runs until `now`."""
         lo = lo.astimezone(dt_util.UTC)
         hi = hi.astimezone(dt_util.UTC)
         now = now.astimezone(dt_util.UTC)
-        episodes = self._episodes(region_id)
-        spans, shared_gaps = shared or (self._spans(region_id, now), None)
+        spans, gaps, opened = shared or self._window_inputs(region_id, now, episodes)
         intervals = _union(
             [
                 (max(start, lo), min(end, hi))
@@ -703,10 +781,6 @@ class AlertHistory:
             ]
         )
         duration = sum((end - start).total_seconds() for start, end in intervals)
-        gaps = list(shared_gaps) if shared_gaps is not None else self._unbridged_gaps(region_id)
-        opened = _parse(self._open_gaps.get(region_id))
-        if opened is not None:
-            gaps.append((opened, now))
         holes = _union(
             [
                 (max(start, lo), min(end, hi))
@@ -744,6 +818,8 @@ class AlertHistory:
             for start, end in intervals
         ] if render else []
         starts = [start for start, _end in intervals]
+        if render:
+            episodes = self._episodes(region_id) if episodes is None else episodes
         for ep in episodes if render else ():
             start = max(_parse(ep["observed_started_at"]), lo)
             end = min(_parse(ep["observed_cleared_at"]) or now, hi)
@@ -784,24 +860,24 @@ class AlertHistory:
         same and nothing is missing; counting it as unknown hid the 24 h
         share for a day and the 7 d share for a week after every restart.
         """
+        closed = self._gaps.get(region_id)
+        if not closed:
+            return []
         edges = []
         for ep in self._episodes(region_id):
             edges.append(_parse(ep["observed_started_at"]))
             edges.append(_parse(ep["observed_cleared_at"]))
         for start, end in self._official_spans.get(region_id, []):
             edges.extend((_parse(start), _parse(end)))
-        edges = [edge for edge in edges if edge is not None]
+        edges = sorted(edge for edge in edges if edge is not None)
         result = []
-        for start, end in ((_parse(a), _parse(b)) for a, b in self._gaps.get(region_id, [])):
-            bridged = (
-                start is not None
-                and end is not None
-                and (end - start).total_seconds() <= BRIDGEABLE_GAP_SECONDS
+        for start, end in ((_parse(a), _parse(b)) for a, b in closed):
+            if (end - start).total_seconds() <= BRIDGEABLE_GAP_SECONDS:
                 # An edge at the gap's start is the last confirmed state itself.
-                and not any(start < edge <= end + _EDGE_TOLERANCE for edge in edges)
-            )
-            if not bridged:
-                result.append((start, end))
+                next_edge = bisect_right(edges, start)
+                if next_edge == len(edges) or edges[next_edge] - end > _EDGE_TOLERANCE:
+                    continue
+            result.append((start, end))
         return result
 
     @staticmethod

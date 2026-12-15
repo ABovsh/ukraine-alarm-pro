@@ -145,7 +145,12 @@ async def test_retention_frontier_cannot_regress_when_another_source_is_trimmed(
 
 async def test_card_reconfiguration_releases_old_inflight_request(page):
     await page.evaluate("""window.hass=makeHass(); window.pending=[];
-      hass.callWS=(request)=>{calls.push(request); return new Promise(resolve=>pending.push(resolve));};
+      const service=hass.callWS;
+      hass.callWS=(request)=>{
+        if (request.type==='ukraine_alarm_pro/journal') return service(request);
+        calls.push(request);
+        return new Promise(resolve=>pending.push(resolve));
+      };
       window.c=makeCard(hass,'status');""")
     await page.clock.run_for(200)
     await page.wait_for_function("pending.length===1")

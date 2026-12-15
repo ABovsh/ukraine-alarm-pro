@@ -143,7 +143,12 @@ async def test_failed_stats_caption_and_retry(page, language, caption):
     await page.evaluate("""window.IntersectionObserver = undefined;
       window.hass = makeHass(); window.fail = true; window.attempts = 0;
       const service = hass.callWS;
-      hass.callWS = async req => { attempts++; if (fail) throw Error(); return service(req); };
+      hass.callWS = async req => {
+        if (req.type === 'ukraine_alarm_pro/journal') return service(req);
+        attempts++;
+        if (fail) throw Error();
+        return service(req);
+      };
       void 0;""")
     await page.evaluate(_card(f"{{sections:['stats'], language:'{language}'}}"))
     await page.clock.run_for(200)
@@ -204,7 +209,7 @@ async def test_selector_falls_back_to_full_summary_on_older_backend(page):
       window.hass = makeHass(); hass.states['binary_sensor.uap_31_alert'].state = 'on';
       const service = hass.callWS;
       hass.callWS = async req => {
-        if (req.service_data?.selector) throw Error('extra keys not allowed @ data[selector]');
+        if (req.service_data?.selector) throw {code: 'invalid_format', message: "extra keys not allowed @ data['selector']"};
         return service(req);
       };
       void 0;""")
@@ -212,3 +217,69 @@ async def test_selector_falls_back_to_full_summary_on_older_backend(page):
     await page.clock.run_for(200)
     assert await page.evaluate("calls.map(c => c.service_data.selector || 'full')") == ["full"]
     assert await page.evaluate("!!c._stats?.summary && !c._statsFailed") is True
+
+
+async def test_direct_journal_shares_connection_and_renegotiates_after_reconnect(page):
+    await page.evaluate("""window.IntersectionObserver = undefined;
+      window.hass = makeHass();
+      hass.connection = new EventTarget();
+      window.directCalls = [];
+      const service = hass.callWS;
+      hass.callWS = async req => {
+        if (req.type !== 'ukraine_alarm_pro/journal') return service(req);
+        directCalls.push(req.section);
+        if (hass.connection.old) throw {code: 'unknown_command'};
+        return {rolling_24h: {quality: 'stale'}, last_episode: []};
+      };
+      window.cards = [];
+      window.mountJournal = (h, sections, extras={}) => {
+        const card = document.createElement('ukraine-alarm-pro-card');
+        card.setConfig({sections, ...extras});
+        cards.push(card);
+        card.hass = h;
+        document.body.appendChild(card);
+      };
+      mountJournal(hass, ['stats']);
+      mountJournal(hass, ['stats']);""")
+    await page.wait_for_function("cards.slice(0, 2).every(c => c._stats?.summary?.rolling_24h?.quality === 'stale')")
+    await page.evaluate("""window.other = {...hass, connection: new EventTarget()};
+      mountJournal(other, ['stats']);
+      Object.defineProperty(document, 'visibilityState', {configurable:true,value:'hidden'});
+      mountJournal(hass, ['timeline']);
+      mountJournal(hass, ['stats'], {entities:['binary_sensor.uap_31_alert', 'binary_sensor.second']});
+      """)
+    await page.wait_for_function("cards[2]._stats")
+    assert await page.evaluate("directCalls") == ["full", "full"]
+    assert await page.evaluate("calls") == []
+    await page.evaluate("""document.querySelectorAll('ukraine-alarm-pro-card')[3].remove();
+      Object.defineProperty(document, 'visibilityState', {configurable:true,value:'visible'});
+      hass.connection.old = true;
+      hass.connection.dispatchEvent(new Event('ready'));
+      cards[0].hass = hass;
+      cards[1].hass = hass;
+      mountJournal(hass, ['timeline']);
+      """)
+    await page.wait_for_function("cards[0]._stats?.summary?.calendar && cards[5]._stats")
+    assert await page.evaluate("directCalls") == ["full", "full", "full"]
+    assert await page.evaluate("calls.map(c => c.service_data.selector || 'full').sort()") == ["full", "timeline"]
+    assert await page.evaluate("cards[4]._stats == null") is True
+
+
+@pytest.mark.parametrize("direct_supported", [True, False], ids=["direct-denied", "legacy-denied"])
+async def test_journal_permission_error_never_retries_another_route(page, direct_supported):
+    await page.evaluate("""supported => {
+      window.IntersectionObserver = undefined;
+      window.hass = makeHass();
+      window.attempts = [];
+      hass.callWS = async req => {
+        attempts.push([req.type, req.section || req.service_data.selector || 'full']);
+        if (req.type === 'ukraine_alarm_pro/journal' && !supported) throw {code: 'unknown_command'};
+        throw {code: 'unauthorized', message: 'Unauthorized'};
+      };
+    }""", direct_supported)
+    await page.evaluate(_card("{sections:['timeline']}"))
+    await page.wait_for_function("c._statsFailed")
+    expected = [["ukraine_alarm_pro/journal", "timeline"]]
+    if not direct_supported:
+        expected.append(["call_service", "timeline"])
+    assert await page.evaluate("attempts") == expected
