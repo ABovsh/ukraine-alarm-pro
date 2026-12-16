@@ -22,9 +22,10 @@ class CheckedStore(Store):
 
     _write_error: BaseException | None = None
 
-    async def _async_write_data(self, data: dict) -> None:
+    async def _async_write_data(self, *args: Any) -> None:
+        # The arguments differ between Home Assistant versions (path, data / data).
         try:
-            await super()._async_write_data(data)
+            await super()._async_write_data(*args)
         except Exception as err:
             self._write_error = err
             raise

@@ -312,10 +312,10 @@ class _FailWrites:
 
         original = storage.Store._async_write_data
 
-        async def write(store, data):
+        async def write(store, *args):
             if key_part in store.key:
                 raise storage.WriteError(HomeAssistantError("disk full"))
-            return await original(store, data)
+            return await original(store, *args)
 
         self._patch = patch.object(storage.Store, "_async_write_data", write)
 
@@ -327,8 +327,12 @@ class _FailWrites:
 
 
 async def test_d07_failed_snapshot_write_is_retried(
-    hass, enable_custom_integrations, hass_storage, freezer
+    hass, enable_custom_integrations, hass_storage, freezer, monkeypatch
 ):
+    # Time jumps here; keep the region cache refresh (a real DNS lookup) out of it.
+    monkeypatch.setattr(
+        "custom_components.ukraine_alarm_pro.regions.async_refresh_region_cache", AsyncMock()
+    )
     from custom_components.ukraine_alarm_pro.const import (
         SAVE_DELAY_SECONDS,
         STORAGE_KEY,
@@ -353,8 +357,12 @@ async def test_d07_failed_snapshot_write_is_retried(
 
 
 async def test_d08_failed_journal_write_is_retried(
-    hass, enable_custom_integrations, hass_storage, freezer
+    hass, enable_custom_integrations, hass_storage, freezer, monkeypatch
 ):
+    # Time jumps here; keep the region cache refresh (a real DNS lookup) out of it.
+    monkeypatch.setattr(
+        "custom_components.ukraine_alarm_pro.regions.async_refresh_region_cache", AsyncMock()
+    )
     from custom_components.ukraine_alarm_pro.history import history_storage_key
 
     entry, push = await _setup(hass)
