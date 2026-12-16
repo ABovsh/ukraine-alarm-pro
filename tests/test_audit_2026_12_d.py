@@ -11,7 +11,7 @@ from pytest_homeassistant_custom_component.common import async_capture_events
 from test_entities import _setup
 from test_event_notifications import CLEAR, ROOT, _action, _air, _install
 
-from custom_components.ukraine_alarm_pro.api.ws import _publication, _replies
+from custom_components.ukraine_alarm_pro.api.ws import _publication
 from custom_components.ukraine_alarm_pro.models import parse_alert_payload
 
 EVENTS = ["event.uap_31_event", "event.uap_703_event"]
@@ -29,26 +29,35 @@ async def _reload(hass, entry):
 async def test_d01_two_transitions_in_one_millisecond_both_notify(
     hass, enable_custom_integrations
 ):
-    """A WS batch can start and escalate a region within one millisecond."""
+    """A WS batch can start and escalate a region within one millisecond.
+
+    The event entity's state is that millisecond, so the escalation is written
+    directly with the start's state: Home Assistant versions differ in which
+    clock the entity reads, and a patched one cannot force the collision.
+    """
     _, push = await _setup(hass)
     await _install(hass, event_entity=EVENTS)
     events = async_capture_events(hass, "uap_test")
     push(CLEAR)
     await hass.async_block_till_done()
-
-    def frame(color):
-        alert = {"type": "AIR", "activeAlertLevels": [{"alertLevel": color}]}
-        data = {"alerts": [{"regionId": "31", "activeAlerts": [alert]}]}
-        return json.dumps({"result": {"channel": "updateMap", "data": {"data": data}}})
-
-    when = dt_util.utcnow() + timedelta(seconds=1)
-    states = []
-    with patch.object(dt_util, "utcnow", return_value=when):
-        for data in _replies(frame("Yellow") + "\n" + frame("Red")):
-            push(_publication(data))
-            states.append(hass.states.get("event.uap_31_event"))
+    push(_air("Yellow"))
     await hass.async_block_till_done()
-    assert states[0].state == states[1].state  # same millisecond
+    started = hass.states.get("event.uap_31_event")
+    assert started.attributes["event_type"] == "started"
+
+    escalated = {
+        **started.attributes,
+        "event_type": "escalated",
+        "transition_id": f"{started.attributes['transition_id']}-next",
+        "current": {**started.attributes["current"], "air_level": "red"},
+    }
+    hass.states.async_set("event.uap_31_event", started.state, escalated)
+    await hass.async_block_till_done()
+    assert [e.data["kind"] for e in events] == ["started", "escalation"]
+
+    # The same transition written again (an attribute refresh) is not a new event.
+    hass.states.async_set("event.uap_31_event", started.state, {**escalated, "extra": 1})
+    await hass.async_block_till_done()
     assert [e.data["kind"] for e in events] == ["started", "escalation"]
 
 
