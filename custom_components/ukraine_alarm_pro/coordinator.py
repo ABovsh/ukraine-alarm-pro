@@ -59,6 +59,7 @@ from .models import (
     parse_alert_levels,
     region_view,
 )
+from .store import CheckedStore
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -87,7 +88,7 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
         self._last_push_monotonic: float | None = None
         self._country_monotonic: float | None = None
         self._store = store
-        self._confirmation_store = Store(
+        self._confirmation_store = CheckedStore(
             hass,
             STORAGE_VERSION,
             snapshot_confirmation_storage_key(entry.entry_id),
@@ -126,12 +127,12 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
         self._views_of: Snapshot | None = None
         self.events = AlertEventHub()
         self.history = AlertHistory(
-            Store(
+            CheckedStore(
                 hass,
                 HISTORY_STORAGE_VERSION,
                 history_storage_key(entry.entry_id),
             ),
-            heartbeat_store=Store(
+            heartbeat_store=CheckedStore(
                 hass,
                 HISTORY_STORAGE_VERSION,
                 heartbeat_storage_key(entry.entry_id),

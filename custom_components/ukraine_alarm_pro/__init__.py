@@ -48,6 +48,7 @@ from .history import (
 )
 from .journal import async_register_journal
 from .models import Snapshot
+from .store import CheckedStore
 from .support import async_register_support_summary
 
 _LOGGER = logging.getLogger(__name__)
@@ -144,7 +145,7 @@ async def async_setup_entry(
         poll=poll,
         stale_after=CROSS_CHECK_AFTER_SECONDS,
     )
-    store: Store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
+    store: Store = CheckedStore(hass, STORAGE_VERSION, STORAGE_KEY)
     coordinator = AlarmCoordinator(hass, entry, supervisor, store)
     supervisor.alert_active = coordinator.alert_in_selected_regions
     # Before the transports start, so a snapshot that arrives while the disk

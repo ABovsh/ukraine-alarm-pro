@@ -89,6 +89,9 @@ async def test_a_0_15_0_store_reports_what_0_15_0_reported(hass: HomeAssistant):
         # v0.17 adds a day-quality field. Every value present in v0.15 still matches.
         for day in report["calendar"]["month"]["daily"]:
             assert day.pop("quality") in {"complete", "gaps", "before_start"}
+        # v0.18 adds only_gaps to each period.
+        for period in report["calendar"].values():
+            assert isinstance(period.pop("only_gaps"), bool)
         assert report == expected[region_id]
     origins = [ep["start_origin"] for ep in history.history("31", 50)]
     assert origins.count("history") == 14

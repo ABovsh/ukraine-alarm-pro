@@ -289,7 +289,7 @@ async def test_d05_empty_country_object_makes_threats_unknown(hass, enable_custo
 async def test_d06_missing_launch_flag_does_not_repeat_the_launch(hass, enable_custom_integrations):
     from test_country_threats import _feed
 
-    launch = dict(hasBoats=True, boatsRockets=True, lastBoatsRocketsUpdateTime="2026-11-12T18:05:00Z")
+    launch = {"hasBoats": True, "boatsRockets": True, "lastBoatsRocketsUpdateTime": "2026-11-12T18:05:00Z"}
     partial = _feed(**launch)
     del partial["mapNotifications"]["boatsRockets"]
     sent, seen, _event = await _country_run(
@@ -297,3 +297,83 @@ async def test_d06_missing_launch_flag_does_not_repeat_the_launch(hass, enable_c
     )
     assert [carriers for _, carriers in seen] == ["active", "launch", "unknown", "launch"]
     assert sent == ["Country-wide · missile carriers · missile launch"]
+
+
+class _FailWrites:
+    """Make HA's own Store write fail for matching keys, as a full disk would.
+
+    HA logs the WriteError and returns from async_save normally. Used as a
+    context manager so the patch is gone before the storage fixture tears down.
+    """
+
+    def __init__(self, key_part):
+        from homeassistant.exceptions import HomeAssistantError
+        from homeassistant.helpers import storage
+
+        original = storage.Store._async_write_data
+
+        async def write(store, data):
+            if key_part in store.key:
+                raise storage.WriteError(HomeAssistantError("disk full"))
+            return await original(store, data)
+
+        self._patch = patch.object(storage.Store, "_async_write_data", write)
+
+    def __enter__(self):
+        self._patch.start()
+
+    def __exit__(self, *exc):
+        self._patch.stop()
+
+
+async def test_d07_failed_snapshot_write_is_retried(
+    hass, enable_custom_integrations, hass_storage, freezer
+):
+    from custom_components.ukraine_alarm_pro.const import (
+        SAVE_DELAY_SECONDS,
+        STORAGE_KEY,
+    )
+
+    entry, push = await _setup(hass)
+    coordinator = entry.runtime_data
+    push(CLEAR)
+    await coordinator.async_save_now()
+    assert hass_storage[STORAGE_KEY]["data"]["regions"] == {}
+
+    with _FailWrites(STORAGE_KEY):
+        freezer.tick(timedelta(seconds=SAVE_DELAY_SECONDS + 5))
+        push(_air())
+        await coordinator.async_save_now()
+    assert hass_storage[STORAGE_KEY]["data"]["regions"] == {}  # the disk said no
+
+    freezer.tick(timedelta(seconds=SAVE_DELAY_SECONDS + 5))
+    push(_air())
+    await coordinator.async_save_now()
+    assert "31" in hass_storage[STORAGE_KEY]["data"]["regions"]
+
+
+async def test_d08_failed_journal_write_is_retried(
+    hass, enable_custom_integrations, hass_storage, freezer
+):
+    from custom_components.ukraine_alarm_pro.history import history_storage_key
+
+    entry, push = await _setup(hass)
+    coordinator = entry.runtime_data
+    key = history_storage_key(entry.entry_id)
+    push(_air())
+    await hass.async_block_till_done()
+    await coordinator.async_flush_history()
+    assert "31" in hass_storage[key]["data"]["active"]
+
+    with _FailWrites(key):
+        freezer.tick(timedelta(seconds=305))
+        push(CLEAR)
+        await hass.async_block_till_done()
+        await coordinator.async_flush_history()
+    assert "31" in hass_storage[key]["data"]["active"]  # the disk said no
+
+    freezer.tick(timedelta(seconds=305))
+    push(CLEAR)
+    await hass.async_block_till_done()
+    await coordinator.async_flush_history()
+    assert "31" not in hass_storage[key]["data"]["active"]
