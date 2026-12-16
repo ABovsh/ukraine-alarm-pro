@@ -247,3 +247,53 @@ async def test_d09_card_without_the_stale_diagnostic_uses_the_last_update(
         states["sensor.uap_last_update"] = {"state": stamp, "attributes": {}}
         for config in (lists, single):
             assert ("All quiet" in _render_states(states, config)) is quiet
+
+
+async def _country_run(hass, frames):
+    """Feed WS publications to a loaded country blueprint; return sent messages."""
+    from test_country_threats import COUNTRY_EVENT
+    from test_rc_2026_12_03_backend import _copy_blueprint
+
+    _entry, push = await _setup(hass)
+    _copy_blueprint(hass, "automation", "country_threat_notify.yaml")
+    assert await async_setup_component(hass, "automation", {"automation": {"use_blueprint": {
+        "path": "ukraine_alarm_pro/country_threat_notify.yaml",
+        "input": {"event_entity": COUNTRY_EVENT, "language": "en", "notify_action": _action("sent")},
+    }}})
+    await hass.async_block_till_done()
+    events = async_capture_events(hass, "uap_test")
+    now = dt_util.utcnow()
+    seen = []
+    for raw in frames:
+        now += timedelta(seconds=3)
+        with patch.object(dt_util, "utcnow", return_value=now):
+            push(_publication({"result": {"channel": "updateMap", "data": {"data": raw}}}))
+        await hass.async_block_till_done()
+        seen.append((hass.states.get("sensor.uap_ballistics").state,
+                     hass.states.get("sensor.uap_missile_carriers").state))
+    return [e.data["msg"] for e in events], seen, hass.states.get(COUNTRY_EVENT)
+
+
+async def test_d05_empty_country_object_makes_threats_unknown(hass, enable_custom_integrations):
+    from test_country_threats import _feed
+
+    empty = _feed()
+    empty["mapNotifications"] = {}
+    sent, seen, event = await _country_run(hass, [_feed(hasBallistics=True), empty, _feed()])
+    assert [ballistics for ballistics, _ in seen] == ["active", "unknown", "none"]
+    # The clear after an unknown stretch is a recovery, which the blueprint skips by default.
+    assert event.attributes["origin"] == "recovery"
+    assert sent == []
+
+
+async def test_d06_missing_launch_flag_does_not_repeat_the_launch(hass, enable_custom_integrations):
+    from test_country_threats import _feed
+
+    launch = dict(hasBoats=True, boatsRockets=True, lastBoatsRocketsUpdateTime="2026-11-12T18:05:00Z")
+    partial = _feed(**launch)
+    del partial["mapNotifications"]["boatsRockets"]
+    sent, seen, _event = await _country_run(
+        hass, [_feed(hasBoats=True), _feed(**launch), partial, _feed(**launch)]
+    )
+    assert [carriers for _, carriers in seen] == ["active", "launch", "unknown", "launch"]
+    assert sent == ["Country-wide · missile carriers · missile launch"]

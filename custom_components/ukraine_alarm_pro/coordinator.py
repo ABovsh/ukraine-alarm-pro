@@ -364,8 +364,9 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
                 or not self._ws_value_is_fresh(self._country_monotonic)
             )
             self._country = snap.country
-            self._country_monotonic = received
-            ir.async_delete_issue(self.hass, DOMAIN, ISSUE_COUNTRY_FEED_UNAVAILABLE)
+            if snap.country:  # An empty object carries no country data to be fresh.
+                self._country_monotonic = received
+                ir.async_delete_issue(self.hass, DOMAIN, ISSUE_COUNTRY_FEED_UNAVAILABLE)
         return changed
 
     @callback

@@ -73,7 +73,8 @@ def test_missing_or_damaged_data_is_unknown_and_never_costs_the_map():
     assert snap.country is None
     # One damaged flag does not invent a threat.
     assert "ballistics" not in parse_country(_feed(hasBallistics="yes"))
-    assert parse_country({"mapNotifications": {}}) is None
+    # The WebSocket spoke but named no threat: every threat is unknown, the old status is not kept.
+    assert parse_country({"mapNotifications": {}}) == {}
 
 
 async def test_sensors_follow_the_feed(hass: HomeAssistant, enable_custom_integrations):

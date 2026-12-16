@@ -187,7 +187,8 @@ def parse_country(raw: Any) -> dict[str, CountryThreat] | None:
 
     Only the WebSocket feed carries `mapNotifications`. As with the MiG, a
     launch flag counts only together with its threat. A missing or malformed
-    threat flag is unknown, not an all clear.
+    threat flag is unknown, not an all clear; so is an active threat whose
+    launch flag is missing. An empty object leaves every threat unknown.
     """
     notes = raw.get("mapNotifications") if isinstance(raw, dict) else None
     if not isinstance(notes, dict):
@@ -198,13 +199,15 @@ def parse_country(raw: Any) -> dict[str, CountryThreat] | None:
             threats[key] = CountryThreat()
         elif notes.get(flag) is not True:
             continue
+        elif rockets and not isinstance(notes.get(rockets), bool):
+            continue  # Active, launch unknown: not a downgrade from a launch.
         elif rockets and notes.get(rockets) is True:
             threats[key] = CountryThreat(
                 "launch", _stamp(notes.get(rockets_stamp)) or _stamp(notes.get(stamp))
             )
         else:
             threats[key] = CountryThreat("active", _stamp(notes.get(stamp)))
-    return threats or None
+    return threats
 
 
 @dataclass
