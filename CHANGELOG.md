@@ -21,6 +21,8 @@ This project follows [Semantic Versioning](https://semver.org/).
   it itself.
 - `get_summary` takes an optional `selector` (`typical` or `timeline`); a card
   that needs only that part no longer requests the full summary.
+- `get_summary` periods include `only_gaps`: `false` when a data gap is not the
+  only reason the data is incomplete.
 - An unchanged alert map no longer rewrites the full snapshot file every
   5 minutes; a small confirmation file is updated instead.
 - The card looks up its sensors faster on dashboards with many entities.
@@ -36,6 +38,19 @@ This project follows [Semantic Versioning](https://semver.org/).
 - The month chart said "no alerts" for a month with incomplete data.
 - The test notification no longer says there is no real alert.
 - The card shows "Statistics unavailable" when the journal cannot be read.
+- The event notification blueprint no longer repeats the last notification after
+  the integration is reloaded or its regions are changed.
+- The event notification blueprint sends both notifications when a region starts
+  and escalates within the same millisecond.
+- The card warns about incomplete data when a short data gap occurs in a journal
+  that is younger than the period.
+- With the `data_stale` diagnostic disabled, the card uses the last update time
+  and no longer shows unconfirmed data as "All quiet".
+- A WebSocket update with an empty country-wide threat object makes those threats
+  `unknown` instead of keeping their old status. A missing launch flag no longer
+  ends a launch, so the same launch is not reported twice.
+- If writing the alert journal to disk fails, the write is retried. Before this
+  fix, one failure could leave an ended alert open and make it longer.
 
 ## [0.17.0] - 2026-11-30
 
