@@ -605,6 +605,8 @@ class AlertHistory:
             "covered_percentage": window["percentage"],
             "coverage_complete": complete,
             "quality": window["quality"],
+            # False when "gaps" also hides a shorter journal or a truncation.
+            "only_gaps": window["only_gaps"],
             "threat_scope": "any_alert",
             "gap_seconds": window["gap_seconds"],
             "count": window["count"],
@@ -683,6 +685,7 @@ class AlertHistory:
             # does not read as quiet time; None when nothing is covered.
             "percentage": window["percentage"],
             "quality": window["quality"],
+            "only_gaps": window["only_gaps"],
             "coverage_complete": window["coverage_complete"],
             "gap_seconds": window["gap_seconds"],
         }

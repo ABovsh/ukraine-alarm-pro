@@ -138,3 +138,112 @@ async def test_d02_daily_summary_does_not_claim_observed_time_only(
     assert "Total duration: 2 h 10 min." in message
     assert "only observed time" not in message
     assert message.endswith("Data for today is incomplete, so the total may be inaccurate.")
+
+
+def _render_week(week, coverage_start):
+    import subprocess
+
+    card = Path(__file__).parent.parent / "custom_components/ukraine_alarm_pro/frontend/ukraine-alarm-pro-card.js"
+    harness = (Path(__file__).parent / "card_render_harness.js").read_text().split("const episodes =")[0]
+    program = harness + """
+const data = JSON.parse(fs.readFileSync(0, "utf8"));
+const card = new Card();
+const h = hass({language:"en"});
+h.entities["sensor.week"] = reg("alert_percentage_7d");
+h.states["sensor.week"] = {state:"unknown", attributes:{region_id:"31", quality:data.rolling_7d.quality, coverage_complete:false}};
+card.setConfig({sections:["stats"], hide:["stats.day", "stats.month", "stats.today"]});
+card._hass = h;
+card._stats = {rid:"31", summary:data, episodes:[]};
+card._render();
+console.log(card.shadowRoot.innerHTML.split("<ha-card").pop());
+"""
+    return subprocess.check_output(
+        ["node", "-e", program, "audit", str(card)], text=True, timeout=8,
+        input=json.dumps({"rolling_7d": week, "coverage_start": coverage_start}),
+    )
+
+
+async def test_d04_young_journal_with_a_small_gap_still_warns(hass):
+    """Two hours of history plus a ten-minute gap is not "nearly complete"."""
+    from test_alert_history import T0, _hist, _payload
+
+    history, clock = _hist(now=T0)
+    await history.async_load()
+    history.confirm(["31"], T0)
+    start = T0 + timedelta(minutes=20)
+    history.handle_event("started", _payload("started", start, active=True))
+    history.handle_event("cleared", _payload("cleared", start + timedelta(minutes=30), active=False))
+    history.confirm(["31"], T0 + timedelta(hours=1))
+    history.mark_gap(["31"])
+    history.confirm(["31"], T0 + timedelta(minutes=70))
+    clock["now"] = T0 + timedelta(hours=2)
+    history.confirm(["31"], clock["now"])
+    week = history.rolling_pair("31", now=clock["now"])[604800]
+    assert week["percentage"] is None and week["gap_seconds"] == 600
+    assert week["only_gaps"] is False
+    html = _render_week(week, T0.isoformat())
+    assert 'class="lamp warn"' in html
+    assert "nearly complete" not in html
+
+
+def _render_states(states, config):
+    import subprocess
+
+    card = Path(__file__).parent.parent / "custom_components/ukraine_alarm_pro/frontend/ukraine-alarm-pro-card.js"
+    harness = (Path(__file__).parent / "card_render_harness.js").read_text().split("const episodes =")[0]
+    program = harness + """
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const card = new Card();
+const h = hass({language:"en"});
+h.states = input.states;
+if (!input.states["binary_sensor.uap_data_stale"]) delete h.entities["binary_sensor.uap_data_stale"];
+card.setConfig(input.config);
+card.hass = h;
+console.log(card.shadowRoot.innerHTML.split("<ha-card").pop());
+"""
+    return subprocess.check_output(
+        ["node", "-e", program, "audit", str(card)], text=True, timeout=8,
+        input=json.dumps({"states": states, "config": config}),
+    )
+
+
+async def test_d09_card_without_the_stale_diagnostic_uses_the_last_update(
+    hass, enable_custom_integrations
+):
+    """A disabled freshness diagnostic must not turn an unconfirmed map into "All quiet"."""
+    from homeassistant.helpers import entity_registry as er
+
+    entry, push = await _setup(hass)
+    push(CLEAR)
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    diagnostic = "binary_sensor.uap_data_stale"
+    er.async_get(hass).async_update_entity(diagnostic, disabled_by=er.RegistryEntryDisabler.USER)
+    sup = AsyncMock()
+    sup.mode = "websocket"
+    sup.set_listener = sup.set_mode_listener = lambda listener: None
+    with patch("custom_components.ukraine_alarm_pro.TransportSupervisor", return_value=sup):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    assert entry.runtime_data.last_push is None
+    states = {
+        s.entity_id: {"state": s.state, "attributes": dict(s.attributes)}
+        for s in hass.states.async_all()
+        if s.entity_id.startswith(("binary_sensor.uap_", "sensor.uap_"))
+    }
+    assert states.get(diagnostic, {}).get("state") in {None, "unavailable"}
+    assert states["binary_sensor.uap_31_alert"]["state"] == "off"
+    lists = {"entities": ["binary_sensor.uap_31_alert", "binary_sensor.uap_703_alert"], "language": "en"}
+    single = {"entity": "binary_sensor.uap_31_alert", "language": "en"}
+
+    # No snapshot since the reload: the restored quiet map is not confirmed.
+    for config in (lists, single):
+        assert "All quiet" not in _render_states(states, config)
+
+    # A fresh snapshot confirms it; an old one does not.
+    for minutes, quiet in ((1, True), (20, False)):
+        harness_now = dt_util.parse_datetime("2026-09-15T12:30:00+00:00")  # card_render_harness.js clock
+        stamp = (harness_now - timedelta(minutes=minutes)).isoformat()
+        states["sensor.uap_last_update"] = {"state": stamp, "attributes": {}}
+        for config in (lists, single):
+            assert ("All quiet" in _render_states(states, config)) is quiet

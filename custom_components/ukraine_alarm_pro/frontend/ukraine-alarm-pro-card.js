@@ -704,11 +704,13 @@ class UkraineAlarmProCard extends HTMLElement {
     const noticeable = length ? (result?.gap_seconds || 0) / length >= 0.01 : false;
     const since = dateOf(stats.summary?.coverage_start);
     const reasons = [];
-    if (quality === "incomplete") reasons.push(`${t.incomplete}${since ? `: ${t.journalSince} ${dayMonth(since, this._hass)}` : ""}`);
+    // "gaps" outranks a short journal; only_gaps === false says the gap was not the only doubt.
+    const hidden = quality === "gaps" && result?.only_gaps === false;
+    if (quality === "incomplete" || hidden) reasons.push(`${t.incomplete}${since ? `: ${t.journalSince} ${dayMonth(since, this._hass)}` : ""}`);
     else if (quality && !["complete", "gaps"].includes(quality)) reasons.push(t.incomplete);
     const gap = result?.gap_seconds || 0;
     if (quality === "gaps") reasons.push(`${t.gaps}: ${gap < 60 ? `${Math.round(gap)} ${t.sec}` : span(t, gap)}`);
-    const warn = Boolean(quality && !["complete", "gaps"].includes(quality)) || (quality === "gaps" && noticeable);
+    const warn = Boolean(quality && !["complete", "gaps"].includes(quality)) || (quality === "gaps" && (noticeable || hidden));
     const status = quality === "gaps" ? t.dataNearlyComplete : t.dataOk;
     return { warn, tip: warn ? reasons.join(" · ") : [status, ...reasons].join(" · ") };
   }
@@ -1034,7 +1036,7 @@ class UkraineAlarmProCard extends HTMLElement {
     const hass = this._hass;
     const listed = this._list();
     const { hubs } = this._listCache;
-    const stale = hass.states[hubs.stale]?.state === "on";
+    const stale = staleOf(hass, hubs);
     const rows = listed.map((ids) => {
       const st = (id) => (id ? hass.states[id] : undefined);
       const alert = st(ids.alert);
@@ -1076,7 +1078,7 @@ class UkraineAlarmProCard extends HTMLElement {
     const flags = {
       active: alert.state === "on",
       noData: ["unavailable", "unknown"].includes(alert.state),
-      stale: st(ids.stale)?.state === "on",
+      stale: staleOf(hass, ids),
       air: st(ids.level)?.state,
       types: String(threat?.attributes?.active_threat_types || "")
         .split(",")
@@ -1217,8 +1219,22 @@ const COUNTRY = [
   ["tactical_aviation", "mdi:airplane-takeoff"],
   ["missile_carriers", "mdi:ferry"],
 ];
-const LIST_HUB_KEYS = { stale: "data_stale", mig: "mig_status", ...Object.fromEntries(COUNTRY.map(([key]) => [key, key])) };
-const CARD_HUB_KEYS = { ...LIST_HUB_KEYS, updated: "last_update" };
+const LIST_HUB_KEYS = { stale: "data_stale", updated: "last_update", mig: "mig_status", ...Object.fromEntries(COUNTRY.map(([key]) => [key, key])) };
+const CARD_HUB_KEYS = LIST_HUB_KEYS;
+
+// The integration's own stale limit plus the minute the last-update sensor is truncated to.
+const STALE_MS = (900 + 60) * 1000;
+
+// The data_stale diagnostic decides. If the user disabled it, the last update
+// does: unknown (no snapshot since a restart) or too old means stale.
+function staleOf(hass, ids) {
+  const verdict = ids.stale && hass.states[ids.stale]?.state;
+  if (verdict === "on" || verdict === "off") return verdict === "on";
+  const updated = ids.updated && hass.states[ids.updated];
+  if (!updated) return false;
+  const at = Date.parse(updated.state);
+  return !Number.isFinite(at) || Date.now() - at > STALE_MS;
+}
 const countryChip = ([key, state, id, icon, parts]) => {
   const detail = esc(parts.filter(Boolean).join(" · "));
   return `<span class="ct ${key} ${esc(state)}" data-more="${esc(id)}" role="button" tabindex="0" title="${detail}" aria-label="${detail}">`
