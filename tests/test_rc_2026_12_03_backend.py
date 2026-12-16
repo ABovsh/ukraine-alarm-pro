@@ -155,11 +155,11 @@ async def test_multi_region_blueprint_keeps_each_event_in_a_burst(
     ("busy", "en", "Регіон 31. Alerts today: 2. Total duration: 1 h 15 min."),
     ("gap", "uk", (
         "Регіон 31. Тривог сьогодні: 2. Загальна тривалість: 1 год 15 хв. "
-        "Підсумок охоплює лише час спостереження."
+        "Дані за сьогодні неповні, тож тривалість може бути неточною."
     )),
     ("gap", "en", (
         "Регіон 31. Alerts today: 2. Total duration: 1 h 15 min. "
-        "The summary covers only observed time."
+        "Data for today is incomplete, so the total may be inaccurate."
     )),
 ])
 async def test_daily_summary_message_has_calendar_totals(

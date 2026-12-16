@@ -70,9 +70,9 @@ actions:
       message: >-
         {% if language == 'uk' %}
         {{ region }}. Тривог сьогодні: {{ today.count }}. Загальна тривалість: {{ duration }}.
-        {{- ' Підсумок охоплює лише час спостереження.' if today.quality != 'complete' else '' }}
+        {{- ' Дані за сьогодні неповні, тож тривалість може бути неточною.' if today.quality != 'complete' else '' }}
         {% else %}
         {{ region }}. Alerts today: {{ today.count }}. Total duration: {{ duration }}.
-        {{- ' The summary covers only observed time.' if today.quality != 'complete' else '' }}
+        {{- ' Data for today is incomplete, so the total may be inaccurate.' if today.quality != 'complete' else '' }}
         {% endif %}
   - sequence: !input notify_actions

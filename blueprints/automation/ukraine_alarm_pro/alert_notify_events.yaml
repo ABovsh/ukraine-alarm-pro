@@ -91,13 +91,18 @@ triggers:
     entity_id: !input event_entity
 
 conditions:
-  # A restored or newly added entity is not a new event.
+  # A restored or newly added entity is not a new event: after a reload the
+  # entity goes unavailable and then gets its last event back. Two events in
+  # one millisecond share the timestamp state, so compare transition IDs too.
   - condition: template
     value_template: >-
       {{ trigger.from_state is not none
          and trigger.to_state is not none
+         and trigger.from_state.state != 'unavailable'
          and trigger.to_state.state not in ['unknown', 'unavailable']
-         and trigger.from_state.state != trigger.to_state.state
+         and (trigger.from_state.state != trigger.to_state.state
+              or trigger.from_state.attributes.transition_id
+                 != trigger.to_state.attributes.transition_id)
          and trigger.to_state.attributes.event_type is defined }}
   - condition: template
     value_template: >-
