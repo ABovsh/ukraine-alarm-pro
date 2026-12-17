@@ -77,7 +77,7 @@ list. You can combine them, for example a list of all regions and a full card fo
 
 | Several regions and the country map | One region |
 | --- | --- |
-| <img src="docs/images/card-regions-0.19.0.png" alt="Compact list: threats under the country-wide label, a line per region with the state, duration and share of time under alert over 24 h" width="400"><br><br><img src="docs/images/card-map-0.19.0.png" alt="A card with the Country map section only: country-wide threats, red and yellow oblast tiles, your own region outlined and a legend counting the regions at each level" width="400"> | <img src="docs/images/card-full-0.19.0.png" alt="Full card: country-wide threats, status, how long alerts usually last, alert details, day strip, statistics table and the selected day on the month chart" width="400"> |
+| <img src="docs/images/card-regions-0.19.0.png" alt="Compact list: threats under the country-wide label, a line per region with the state, duration and share of time under alert over 24 h" width="400"><br><br><img src="docs/images/card-map-0.19.0.png" alt="A card with the Country map section only: country-wide threats, a map of Ukraine with red and yellow oblasts, Kyiv marked and a legend counting the regions at each level" width="400"> | <img src="docs/images/card-full-0.19.0.png" alt="Full card: country-wide threats, status, how long alerts usually last, alert details, day strip, statistics table and the selected day on the month chart" width="400"> |
 
 The values in the screenshots are examples.
 
@@ -90,7 +90,7 @@ set their order there.
 | Alert details | level, other threats, coverage (the whole region or part of it) and reason | each of the four |
 | 24 h strip | when the alerts were over the last day, marked at hours 00, 06, 12 and 18 | — |
 | Statistics | a table with a row per period (today since local midnight, 24 h, 7 days, the current month). Columns: share of time under alert with a bar, total, count, longest and average alert. On a narrow card the type and column gaps shrink | each period; the bar, the total, count, longest and average columns; the lamp; the month chart |
-| Country map | a tile per oblast: red or yellow alert level, a lighter tile when only part of the oblast is under alert, your region outlined; how many regions are under alert. Creates no entities and no database writes. Off by default | — |
+| Country map | a map of Ukraine with oblast borders: red or yellow alert level, a lighter fill when only part of the oblast is under alert, your region outlined; how many regions are under alert. Creates no entities and no database writes. Off by default | — |
 
 - Alert details appear only during an alert. Without the "Alert details" section the
   level is shown next to the region name.
@@ -104,11 +104,14 @@ set their order there.
 - When data is stale the card says "No fresh data", not "All quiet", and shows the
   update time in red. An active alert on stale data gets a separate warning.
 - During an alert the card is tinted in the level's colour.
-- The country map is a separate section, off by default. A red or yellow tile is the alert
-  level in the oblast, a lighter one an alert in part of the oblast only, the outlined one
-  the oblast of the card's region. Kyiv, Kharkiv, Zaporizhzhia and Mykolaiv are shown on
-  their oblasts' tiles. A threat without a level, such as shelling, is red too and counted
-  as "Other" in the legend. When data is stale the tiles fade.
+- The country map is a separate section, off by default. An oblast is filled red or yellow
+  by its alert level, lighter when only part of the oblast is under alert. The oblast of
+  the card's region is outlined, and for Kyiv city its dot on the map. The cities of Kyiv,
+  Kharkiv, Zaporizhzhia and Mykolaiv count towards their oblasts. A threat without a level,
+  such as shelling, is red too and counted as "Other" in the legend.
+- When data is stale the map fades and the line above it says "No fresh data" instead of
+  the number of regions under alert. Before the first map after a start it says "No data
+  yet".
 - The integration pushes the map to the card over the WebSocket API and creates no
   entities or database writes for it. After updating to 0.19.0 the map appears once Home
   Assistant restarts.

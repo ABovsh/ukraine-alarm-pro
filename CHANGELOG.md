@@ -7,9 +7,10 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### ✨ Added
 
-- Card: an optional **Country map** section (`map`), off by default. A tile per
-  oblast shows its red or yellow alert level, a lighter tile marks an alert in
-  part of the oblast, and your region is outlined. The integration pushes the
+- Card: an optional **Country map** section (`map`), off by default. A map of
+  Ukraine with real oblast borders (Natural Earth, public domain) shows each
+  oblast's red or yellow alert level, a lighter fill marks an alert in part of
+  the oblast, and your region is outlined. The integration pushes the
   map to the card over the WebSocket API (`ukraine_alarm_pro/map/subscribe`);
   it adds no entities, attributes or recorder writes.
 
