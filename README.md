@@ -1,7 +1,7 @@
 # Ukraine Alarm Pro
 
 [![HACS Default](https://img.shields.io/badge/HACS-Default-41BDF5.svg?style=for-the-badge)](https://github.com/hacs/default)
-![Version](https://img.shields.io/badge/version-0.17.0-blue?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-0.18.0-blue?style=for-the-badge)
 ![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2025.1%2B-41BDF5?style=for-the-badge&logo=home-assistant)
 [![Downloads](https://img.shields.io/github/downloads/ABovsh/ukraine-alarm-pro/total?style=for-the-badge&color=41BDF5&label=downloads)](https://github.com/ABovsh/ukraine-alarm-pro/releases)
 
@@ -79,7 +79,7 @@
 
 | Кілька регіонів | Один регіон |
 | --- | --- |
-| <img src="docs/images/card-regions-0.17.0.png" alt="Компактний список: загрози з підписом «По країні», рядок на регіон зі станом, тривалістю й часткою часу під тривогою за 24 год" width="400"> | <img src="docs/images/card-full-0.17.0.png" alt="Повна картка: загрози по країні, стан, скільки зазвичай триває тривога, деталі тривоги, смуга за добу, таблиця статистики й деталі вибраного дня на графіку за місяць" width="400"> |
+| <img src="docs/images/card-regions-0.18.0.png" alt="Компактний список: загрози з підписом «По країні», рядок на регіон зі станом, тривалістю й часткою часу під тривогою за 24 год" width="400"> | <img src="docs/images/card-full-0.18.0.png" alt="Повна картка: загрози по країні, стан, скільки зазвичай триває тривога, деталі тривоги, смуга за добу, таблиця статистики й деталі вибраного дня на графіку за місяць" width="400"> |
 
 Значення на знімках наведено для прикладу.
 
@@ -134,7 +134,7 @@ Home Assistant. У списку дія стосується регіону, на
 5. Натисніть **Зберегти**. Розділи стосуються картки одного регіону; щоб бачити
    деталі й статистику кількох регіонів, додайте окрему картку для кожного.
 
-<img src="docs/images/card-editor-0.17.0.png" alt="Редактор картки: регіони, назва, мова, дії при натисканні й утриманні, розділи та пункти розділу «Стан»" width="400">
+<img src="docs/images/card-editor-0.18.0.png" alt="Редактор картки: регіони, назва, мова, дії при натисканні й утриманні, розділи та пункти розділу «Стан»" width="400">
 
 Для панелей у режимі YAML додайте ресурс вручну:
 `/ukraine_alarm_pro/ukraine-alarm-pro-card.js`, тип `module`.
@@ -547,7 +547,7 @@ API-ключів немає, але перелік обраних регіоні
 
 ## Оновлення
 
-Перед встановленням **0.17.0** зробіть резервну копію Home Assistant. Для відкату оберіть попередню версію в HACS і перезапустіть HA.
+Перед встановленням **0.18.0** зробіть резервну копію Home Assistant. Для відкату оберіть попередню версію в HACS і перезапустіть HA.
 
 Оновіть інтеграцію через HACS, перезапустіть Home Assistant і оновіть сторінку з карткою.
 Міграція журналу зберігає попередні епізоди, ID сутностей і автоматизації. Повне
