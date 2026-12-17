@@ -54,6 +54,7 @@ async def _setup(hass: HomeAssistant):
     sup.mode = "websocket"
     sup.set_listener = MagicMock()
     sup.set_mode_listener = MagicMock()
+    sup.hold_seed = MagicMock()
     with patch(
         "custom_components.ukraine_alarm_pro.TransportSupervisor", return_value=sup
     ):

@@ -10,7 +10,7 @@ from collections.abc import AsyncIterator
 import aiohttp
 
 from ..models import Snapshot, parse_alert_payload
-from .errors import TransportError
+from .errors import LostPublication, TransportError
 
 DEFAULT_MAP_URL = "https://map.ukrainealarm.com/"
 CHANNEL = "updateMap"
@@ -25,7 +25,7 @@ def _parse(payload) -> Snapshot:
     try:
         return parse_alert_payload(payload)
     except ValueError as err:
-        raise TransportError(f"unusable publication: {err}") from err
+        raise LostPublication(f"unusable publication: {err}") from err
 
 
 def _publication(frame: dict) -> Snapshot | None:

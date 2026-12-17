@@ -361,6 +361,7 @@ async def _setup_with(hass, cls):
     sup.stop = _noop
     sup.set_listener = MagicMock()
     sup.set_mode_listener = MagicMock()
+    sup.hold_seed = MagicMock()
     entry = MockConfigEntry(domain=DOMAIN, data=ENTRY_DATA, entry_id="test1")
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)

@@ -76,6 +76,17 @@ This project follows [Semantic Versioning](https://semver.org/).
   alert journal on disk; only the small confirmation file is updated.
 - A change in one region no longer makes every region's "last cleared" sensor
   re-scan its history.
+- If a map listed the same region twice, the second record replaced the first,
+  so an empty duplicate could clear an active alert. The alerts of both records
+  are now kept.
+- A data frame without the MiG flag no longer ends an ongoing MiG flight, so the
+  same take-off is no longer announced again.
+- After a quick reload during a new alert, the first HTTP map could be older
+  than the restored one and switch the alert off as current data. The first
+  HTTP map now waits until the map cache has expired (up to 30 seconds).
+- After a damaged WebSocket update, the map is now reloaded over HTTP at once.
+  Before this fix, the previous map stayed current until the next update or the
+  check up to 12 minutes later.
 
 ## [0.17.0] - 2026-11-30
 

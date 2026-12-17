@@ -113,6 +113,8 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
         self.percentages: dict[tuple[str, int], dict[str, Any]] = {}
         self._percentage_listeners: list = []
         self.journal_regions: frozenset[str] | None = None
+        # Seconds since the restored map was last confirmed; None if none restored.
+        self.restored_age: float | None = None
         self._health_listeners: list = []
         self._mig_monotonic: float | None = None
         self._mig: MigState | None = None
@@ -189,6 +191,7 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
             self._saved_active = (snap.signature, snap.names)
             self._saved_generation = generation
             self._saved_confirmed = confirmed
+        self.restored_age = age
         _LOGGER.debug("Restored the alert map saved %.0fs ago", age)
         self.async_set_updated_data(snap)
 

@@ -178,6 +178,7 @@ async def test_storage_roundtrip_and_legacy(
     supervisor = AsyncMock(mode="websocket")
     supervisor.set_listener = MagicMock()
     supervisor.set_mode_listener = MagicMock()
+    supervisor.hold_seed = MagicMock()
     with patch(
         "custom_components.ukraine_alarm_pro.TransportSupervisor",
         return_value=supervisor,
@@ -202,6 +203,7 @@ async def test_level_entity_removed_when_region_deselected(
     supervisor = AsyncMock(mode="websocket")
     supervisor.set_listener = MagicMock()
     supervisor.set_mode_listener = MagicMock()
+    supervisor.hold_seed = MagicMock()
     with patch("custom_components.ukraine_alarm_pro.TransportSupervisor", return_value=supervisor):
         hass.config_entries.async_update_entry(entry, data={"regions": {}})
         await hass.async_block_till_done()

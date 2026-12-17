@@ -122,6 +122,7 @@ async def _setup(hass: HomeAssistant, entry_data=None):
     sup.mode = "websocket"
     sup.set_listener = MagicMock()
     sup.set_mode_listener = MagicMock()
+    sup.hold_seed = MagicMock()
     with patch(
         "custom_components.ukraine_alarm_pro.TransportSupervisor", return_value=sup
     ):
@@ -245,6 +246,7 @@ async def test_deselecting_a_region_also_removes_its_start_sensor(
     supervisor.mode = "websocket"
     supervisor.set_listener = MagicMock()
     supervisor.set_mode_listener = MagicMock()
+    supervisor.hold_seed = MagicMock()
     with patch(
         "custom_components.ukraine_alarm_pro.TransportSupervisor",
         return_value=supervisor,

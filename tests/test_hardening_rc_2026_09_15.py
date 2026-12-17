@@ -45,6 +45,7 @@ async def test_watchdog_cross_checks_a_quiet_feed_before_it_counts_as_stale(
     sup.mode = "websocket"
     sup.set_listener = MagicMock()
     sup.set_mode_listener = MagicMock()
+    sup.hold_seed = MagicMock()
     with patch(
         "custom_components.ukraine_alarm_pro.TransportSupervisor", return_value=sup
     ) as factory:

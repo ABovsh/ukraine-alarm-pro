@@ -5,6 +5,10 @@ class TransportError(Exception):
     """A transport failed to deliver data."""
 
 
+class LostPublication(TransportError):
+    """A publication arrived but could not be used: that map is lost."""
+
+
 class RateLimited(TransportError):
     """The server requested a pause before the next HTTP attempt."""
 

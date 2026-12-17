@@ -19,7 +19,7 @@ from ..const import (
     CROSS_CHECK_WINDOW_SECONDS,
 )
 from ..models import Snapshot
-from .errors import TransportError
+from .errors import LostPublication, TransportError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -95,6 +95,10 @@ class TransportSupervisor:
         self._poll_task: asyncio.Task | None = None
         self._watchdog_task: asyncio.Task | None = None
         self._seed_task: asyncio.Task | None = None
+        self._resync_task: asyncio.Task | None = None
+        # Set before start after a fast reload: an HTTP answer still inside its
+        # cache window could predate the restored map and roll it back.
+        self._seed_hold = 0.0
         self._http_task: asyncio.Task | None = None
         self._http_revision = 0
         self._poll_failures = 0
@@ -156,6 +160,28 @@ class TransportSupervisor:
         self._watchdog_task = self._task_factory(self._watchdog(), "transport-watchdog")
         self._seed_task = self._task_factory(self._seed(), "initial-seed")
 
+    def hold_seed(self, seconds: float) -> None:
+        """Delay the first HTTP answer: the restored map is newer than its cache."""
+        self._seed_hold = max(self._seed_hold, seconds)
+
+    async def _resync(self) -> None:
+        """Fetch the map after a lost publication: a reconnect serves no history.
+
+        Without this the previous map stayed trusted until the watchdog's
+        cross-check, minutes later, while a healthy socket stayed silent.
+        """
+        lost = self.snapshot_revision
+        await asyncio.sleep(self._seed_delay)
+        attempt = 0
+        while self._running and self.snapshot_revision == lost and self.mode == MODE_WS:
+            snap = await self._fetch_poll("Could not reload the alert map after a damaged update")
+            if snap is not None and self._emit_if_current(snap, lost):
+                return
+            await asyncio.sleep(
+                self._next_seed_delay(attempt) * (1 + _RNG.random() * 0.2)
+            )
+            attempt += 1
+
     async def _seed(self) -> None:
         """Fill in a first snapshot the WebSocket cannot provide.
 
@@ -163,7 +189,7 @@ class TransportSupervisor:
         blank from startup until the alert map next changes anywhere in the
         country — minutes, and precisely when the user needs them most.
         """
-        await asyncio.sleep(self._seed_delay)
+        await asyncio.sleep(max(self._seed_delay, self._seed_hold))
         attempt = 0
         while self._last_success is None:
             revision = self.snapshot_revision
@@ -221,6 +247,7 @@ class TransportSupervisor:
                 self._poll_task,
                 self._watchdog_task,
                 self._seed_task,
+                self._resync_task,
                 self._http_task,
             )
             if task is not None
@@ -233,6 +260,7 @@ class TransportSupervisor:
             await asyncio.gather(*tasks, return_exceptions=True)
         self._task = self._poll_task = self._watchdog_task = None
         self._seed_task = None
+        self._resync_task = None
         self._http_task = None
         await self._ws.close()
 
@@ -247,6 +275,10 @@ class TransportSupervisor:
                     self._accept_ws(snap)
             except TransportError as err:
                 failures = self._count_failure(failures, started)
+                if isinstance(err, LostPublication) and (
+                    self._resync_task is None or self._resync_task.done()
+                ):
+                    self._resync_task = self._task_factory(self._resync(), "map-resync")
                 _LOGGER.debug(
                     "WS failure %s/%s: %s", failures, self._max_ws_failures, err
                 )

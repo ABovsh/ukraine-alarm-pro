@@ -21,6 +21,7 @@ async def _reload(hass, entry):
     sup = AsyncMock()
     sup.mode = "websocket"
     sup.set_listener = sup.set_mode_listener = lambda listener: None
+    sup.hold_seed = lambda seconds: None
     with patch("custom_components.ukraine_alarm_pro.TransportSupervisor", return_value=sup):
         assert await hass.config_entries.async_reload(entry.entry_id)
         await hass.async_block_till_done()
@@ -231,6 +232,7 @@ async def test_d09_card_without_the_stale_diagnostic_uses_the_last_update(
     sup = AsyncMock()
     sup.mode = "websocket"
     sup.set_listener = sup.set_mode_listener = lambda listener: None
+    sup.hold_seed = lambda seconds: None
     with patch("custom_components.ukraine_alarm_pro.TransportSupervisor", return_value=sup):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()

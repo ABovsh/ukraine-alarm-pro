@@ -51,5 +51,8 @@ def snapshot_confirmation_storage_key(entry_id: str) -> str:
 
 # Restoring is about bridging a restart, not resurrecting yesterday's raid.
 RESTORE_MAX_AGE_SECONDS = 6 * 3600
+# How old an HTTP map answer can be: the official map is cached (max-age 10 s)
+# and has been measured some 8 s behind the WebSocket; with margin.
+HTTP_MAP_MAX_LAG_SECONDS = 30
 # The alert map changes ~750 times a day country-wide; coalesce the writes.
 SAVE_DELAY_SECONDS = 300

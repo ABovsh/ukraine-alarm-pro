@@ -31,6 +31,7 @@ from .const import (
     CONF_REGIONS,
     CROSS_CHECK_AFTER_SECONDS,
     DOMAIN,
+    HTTP_MAP_MAX_LAG_SECONDS,
     ISSUE_COUNTRY_FEED_UNAVAILABLE,
     ISSUE_FEED_UNAVAILABLE,
     ISSUE_WS_UNAVAILABLE,
@@ -151,6 +152,10 @@ async def async_setup_entry(
     # Before the transports start, so a snapshot that arrives while the disk
     # read is in flight is not overwritten by the older stored one.
     await coordinator.async_restore()
+    if coordinator.restored_age is not None:
+        # A fast reload: an HTTP answer still cached from before the restored
+        # map was confirmed would roll it back and mark the old map fresh.
+        supervisor.hold_seed(max(HTTP_MAP_MAX_LAG_SECONDS - coordinator.restored_age, 0.0))
     await coordinator.history.async_load()
     entry.async_on_unload(
         coordinator.events.add_listener(None, coordinator.history.handle_event)

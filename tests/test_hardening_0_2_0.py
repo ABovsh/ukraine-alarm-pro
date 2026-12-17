@@ -265,6 +265,7 @@ def _mock_supervisor():
     sup.mode = "websocket"
     sup.set_listener = MagicMock()
     sup.set_mode_listener = MagicMock()
+    sup.hold_seed = MagicMock()
     return sup
 
 
