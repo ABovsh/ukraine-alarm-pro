@@ -296,7 +296,7 @@ async def test_editor_picks_hides_and_reorders_sections(page):
         "[...ed.querySelectorAll('[data-toggle]')].map((i) => [i.dataset.toggle, i.checked])"
     )
     assert rows[:2] == [["status", True], ["details", True]]
-    assert [key for key, on in rows if not on] == ["timeline", "stats"]
+    assert [key for key, on in rows if not on] == ["timeline", "stats", "map"]
     await page.evaluate("ed.querySelector('[data-toggle=stats]').click()")
     assert await page.evaluate("changes.at(-1)") == {
         "entity": "binary_sensor.uap_31_alert",
@@ -479,7 +479,7 @@ async def test_editor_checkboxes_keep_their_size_next_to_a_long_hint(page):
       ed.querySelector('[data-expand=stats]').click();""")
     sizes = await page.evaluate("""[...ed.querySelectorAll('.row input')].map((i) => {
       const r = i.getBoundingClientRect(); return [i.dataset.toggle, r.width, r.height]; })""")
-    assert len(sizes) == 4
+    assert len(sizes) == 5
     assert all(width == 20 and height == 20 for _key, width, height in sizes), sizes
     items = await page.evaluate("[...ed.querySelectorAll('.items input')].map((i) => i.getBoundingClientRect().width)")
     assert items

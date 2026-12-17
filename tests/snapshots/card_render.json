@@ -123,7 +123,7 @@
    7
   ]
  ],
- "bad_section": "sections: choose from status, details, timeline, stats",
+ "bad_section": "sections: choose from status, details, timeline, stats, map",
  "stub": {
   "entity": "binary_sensor.uap_31_alert",
   "sections": [

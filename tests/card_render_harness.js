@@ -229,6 +229,6 @@ empty.setConfig({});
 empty.hass = { states: {}, entities: {}, locale: { language: "uk" } };
 out.not_found = empty.shadowRoot.innerHTML.split("</style>").pop().replace(/\s+/g, " ").trim();
 out.card_size = ["full", "status", "compact", "bogus"].map((layout) => { const c = new Card(); c.setConfig({ layout }); return [c._config.sections.join(","), c._config.hide.join(","), c.getCardSize()]; });
-out.bad_section = (() => { try { new Card().setConfig({ sections: ["status", "map"] }); return "accepted"; } catch (e) { return String(e.message); } })();
+out.bad_section = (() => { try { new Card().setConfig({ sections: ["status", "radar"] }); return "accepted"; } catch (e) { return String(e.message); } })();
 out.stub = Card.getStubConfig(hass({}));
 console.log(JSON.stringify(out, null, 1));

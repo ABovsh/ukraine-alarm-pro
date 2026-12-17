@@ -42,6 +42,7 @@ from .const import (
     snapshot_confirmation_storage_key,
 )
 from .coordinator import AlarmCoordinator
+from .country_map import async_register_map
 from .history import (
     HISTORY_STORAGE_VERSION,
     heartbeat_storage_key,
@@ -88,6 +89,7 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _register_card)
 
     async_register_journal(hass)
+    async_register_map(hass)
     await async_register_support_summary(hass)
     return True
 

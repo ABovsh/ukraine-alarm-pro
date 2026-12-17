@@ -56,3 +56,7 @@ RESTORE_MAX_AGE_SECONDS = 6 * 3600
 HTTP_MAP_MAX_LAG_SECONDS = 30
 # The alert map changes ~750 times a day country-wide; coalesce the writes.
 SAVE_DELAY_SECONDS = 300
+
+# Sent whenever the coordinator's listeners update. An entry reload builds a
+# new coordinator, so map subscribers follow this signal, not an object.
+SIGNAL_MAP = f"{DOMAIN}_map"

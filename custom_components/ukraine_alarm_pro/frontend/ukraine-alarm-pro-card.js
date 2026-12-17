@@ -40,6 +40,12 @@ const I18N = {
     noAlerts: "без тривог",
     noObservedAlerts: "За час спостереження тривог не було",
     statsUnavailable: "Статистика недоступна",
+    mapTitle: "Україна зараз", mapIn: "Тривога у", mapOf: "з", mapRegions: "регіонів", mapQuiet: "Тривог немає",
+    mapLevel: { red: "Червоний", yellow: "Жовтий", alert: "Інша загроза", none: "Тихо" },
+    mapLegend: { red: "Червоний", yellow: "Жовтий", alert: "Інша" },
+    mapOwn: "Мій регіон", mapPart: "частина області", mapLabel: 2,
+    mapRestart: "Мапа з'явиться після перезапуску Home Assistant",
+    mapUnavailable: "Мапа недоступна: немає списку регіонів",
     quietFor: "без тривог з",
     longest: "Найдовша",
     longestShort: "найдовша",
@@ -107,6 +113,12 @@ const I18N = {
     noAlerts: "no alerts",
     noObservedAlerts: "No alerts during observed time",
     statsUnavailable: "Statistics unavailable",
+    mapTitle: "Ukraine now", mapIn: "Alerts in", mapOf: "of", mapRegions: "regions", mapQuiet: "No alerts",
+    mapLevel: { red: "Red", yellow: "Yellow", alert: "Other threat", none: "Quiet" },
+    mapLegend: { red: "Red", yellow: "Yellow", alert: "Other" },
+    mapOwn: "My region", mapPart: "part of the region", mapLabel: 3,
+    mapRestart: "The map appears after Home Assistant restarts",
+    mapUnavailable: "Map unavailable: no list of regions",
     quietFor: "no alerts since",
     longest: "Longest",
     longestShort: "longest",
@@ -245,7 +257,22 @@ const dayMonth = (date, hass) =>
   });
 
 // The card is built from sections the user picks and orders in the editor.
-const SECTIONS = ["status", "details", "timeline", "stats"];
+const SECTIONS = ["status", "details", "timeline", "stats", "map"];
+// New cards, saved layouts and "Reset" keep the four sections cards always had: the map is opt-in.
+const DEFAULT_SECTIONS = ["status", "details", "timeline", "stats"];
+// Map tiles by region id: grid row and column, then the Ukrainian and English labels.
+// Cities listed beside their oblast (Kyiv, Kharkiv...) share its tile on the server.
+const MAP_TILES = {
+  8: [1, 2, "Вол", "Vol"], 5: [1, 3, "Рів", "Riv"], 10: [1, 4, "Жит", "Zhy"], 14: [1, 5, "Київ", "Kyiv"],
+  25: [1, 6, "Чер", "Chg"], 20: [1, 7, "Сум", "Sum"],
+  27: [2, 1, "Льв", "Lviv"], 21: [2, 2, "Тер", "Ter"], 3: [2, 3, "Хме", "Khm"], 4: [2, 4, "Він", "Vin"],
+  24: [2, 5, "Чрк", "Chk"], 19: [2, 6, "Пол", "Pol"], 22: [2, 7, "Хар", "Khar"], 16: [2, 8, "Луг", "Luh"],
+  11: [3, 1, "Зак", "Zak"], 13: [3, 2, "Іва", "IF"], 26: [3, 3, "Чнв", "Chv"], 15: [3, 5, "Кір", "Kir"],
+  9: [3, 6, "Дні", "Dni"], 28: [3, 7, "Дон", "Don"],
+  18: [4, 4, "Оде", "Ode"], 17: [4, 5, "Мик", "Myk"], 23: [4, 6, "Хер", "Khe"], 12: [4, 7, "Зап", "Zap"],
+  9999: [5, 6, "Крм", "Cri"],
+};
+const MAP_LEVELS = ["red", "yellow", "alert"];
 // 0.12 saved a fifth section, "records" (longest and average); the statistics table carries both now, so it is dropped.
 const RETIRED_SECTIONS = ["records"];
 // What each section is made of. `hide: [section.item]` drops an item; the ids are part of saved configs.
@@ -258,7 +285,7 @@ const ITEMS = {
 const LEGACY_LAYOUTS = {
   compact: { sections: ["status"], hide: ["status.updated", "status.typical"] },
   status: { sections: ["status", "details"], hide: [] },
-  full: { sections: SECTIONS, hide: [] },
+  full: { sections: DEFAULT_SECTIONS, hide: [] },
 };
 // Of a section's items, these must keep one shown; the rest (bar, longest, average) only trim the table.
 const REQUIRED = { stats: ["today", "day", "week", "month"] };
@@ -443,7 +470,7 @@ class UkraineAlarmProCard extends HTMLElement {
 
   static getStubConfig(hass) {
     const [first] = alertEntities(hass);
-    return first ? { entity: first, sections: [...SECTIONS] } : { sections: [...SECTIONS] };
+    return first ? { entity: first, sections: [...DEFAULT_SECTIONS] } : { sections: [...DEFAULT_SECTIONS] };
   }
 
   setConfig(config) {
@@ -457,6 +484,7 @@ class UkraineAlarmProCard extends HTMLElement {
     this._statsFailed = null;
     this._entityCache = null;
     if (this._hass) this._render();
+    this._syncMap();
   }
 
   set hass(hass) {
@@ -479,6 +507,7 @@ class UkraineAlarmProCard extends HTMLElement {
       this._render();
     }
     this._maybeRefresh();
+    this._syncMap();
   }
 
   connectedCallback() {
@@ -505,6 +534,7 @@ class UkraineAlarmProCard extends HTMLElement {
     clearInterval(this._timer);
     this._timer = setInterval(tick, 30000);
     tick();
+    this._syncMap();
   }
 
   disconnectedCallback() {
@@ -516,6 +546,46 @@ class UkraineAlarmProCard extends HTMLElement {
     }
     this._generation = (this._generation || 0) + 1;
     this._loading = false;
+    this._dropMap();
+  }
+
+  // The map is a subscription: the integration pushes every region's state
+  // when it changes. One per card and connection, for the card's own region.
+  _syncMap() {
+    const hass = this._hass;
+    const want = Boolean(this.isConnected && this._config && !this._config.entities && this._on("map")
+      && hass?.connection?.subscribeMessage);
+    const ids = want ? this._entities() : null;
+    const rid = ids ? regionIdOf(hass, ids.alert) : null;
+    const sub = this._mapSub;
+    const failedLongAgo = sub?.failedAt && this._map?.error !== "restart" && Date.now() - sub.failedAt > STATS_RETRY;
+    if (sub && (!want || sub.owner !== hass.connection || sub.rid !== rid || failedLongAgo)) this._dropMap();
+    if (!want || this._mapSub) return;
+    const next = { owner: hass.connection, rid };
+    this._mapSub = next;
+    const msg = { type: `${DOMAIN}/map/subscribe` };
+    if (rid) msg.region_id = rid;
+    hass.connection.subscribeMessage((data) => {
+      if (this._mapSub !== next) return;
+      this._map = data;
+      this._render();
+    }, msg).then((unsub) => {
+      if (this._mapSub === next) next.unsub = unsub;
+      else unsub();
+    }, (error) => {
+      if (this._mapSub !== next) return;
+      // An older integration has no map command until HA restarts with the new one.
+      this._map = { error: error?.code === "unknown_command" ? "restart" : "unavailable" };
+      next.failedAt = Date.now();
+      this._render();
+    });
+  }
+
+  _dropMap() {
+    const sub = this._mapSub;
+    this._mapSub = null;
+    this._map = null;
+    sub?.unsub?.();
   }
 
   _visible() {
@@ -527,8 +597,8 @@ class UkraineAlarmProCard extends HTMLElement {
     // The statistics table: a header and a line per period, and the month chart under it.
     const periods = ["stats.day", "stats.week", "stats.today", "stats.month"].filter((id) => !this._config?.hide?.includes(id)).length;
     const chart = this._config?.hide?.includes("stats.chart") ? 0 : 1.5;
-    const weight = { status: 1, details: 1, timeline: 0.5, stats: 0.5 + 0.5 * periods + chart };
-    return Math.max(1, Math.ceil((this._config?.sections || SECTIONS).reduce((sum, section) => sum + weight[section], 0)));
+    const weight = { status: 1, details: 1, timeline: 0.5, stats: 0.5 + 0.5 * periods + chart, map: 3 };
+    return Math.max(1, Math.ceil((this._config?.sections || DEFAULT_SECTIONS).reduce((sum, section) => sum + weight[section], 0)));
   }
 
   getGridOptions() {
@@ -1170,6 +1240,7 @@ class UkraineAlarmProCard extends HTMLElement {
 
   _sectionHtml(section, t, view) {
     if (section === "status") return this._headHtml(t, view) + this._typicalHtml(t, view);
+    if (section === "map") return this._mapHtml(t, view);
     if (section === "details") {
       const chips = this._chips(t, view);
       const reasons = view.active && this._shows("details", "reason") && !this._mergedReasons(view)
@@ -1180,6 +1251,34 @@ class UkraineAlarmProCard extends HTMLElement {
       return `<div class="sec details">${chipsHtml}${reasonsHtml}</div>`;
     }
     return this._journalHtml(section, t, view);
+  }
+
+  _mapHtml(t, view) {
+    const map = this._map;
+    if (!map) return "";
+    if (map.error) return `<div class="sec map note" role="status">${esc(map.error === "restart" ? t.mapRestart : t.mapUnavailable)}</div>`;
+    const tiles = (Array.isArray(map.tiles) ? map.tiles : []).filter((tile) => MAP_TILES[tile?.id]);
+    if (!tiles.length) return "";
+    const levelOf = (tile) => (MAP_LEVELS.includes(tile.level) ? tile.level : "none");
+    const count = (level) => tiles.filter((tile) => levelOf(tile) === level).length;
+    const active = tiles.length - count("none");
+    const cells = tiles.map((tile) => {
+      const [row, col] = MAP_TILES[tile.id];
+      const level = levelOf(tile);
+      const part = level !== "none" && tile.coverage === "partial";
+      const own = String(tile.id) === String(map.own);
+      const cls = ["tile", level === "none" ? "quiet" : level, part && "part", own && "own"].filter(Boolean).join(" ");
+      const title = [tile.name, t.mapLevel[level], part && t.mapPart, own && t.mapOwn].filter(Boolean).join(" · ");
+      return `<div class="${cls}" style="grid-area:${row}/${col}" title="${esc(title)}">${esc(MAP_TILES[tile.id][t.mapLabel])}</div>`;
+    }).join("");
+    const legend = MAP_LEVELS.filter((level) => level !== "alert" || count(level))
+      .map((level) => `<span><i class="${level}"></i>${esc(t.mapLegend[level])} <b>${count(level)}</b></span>`).join("")
+      + (tiles.some((tile) => String(tile.id) === String(map.own)) ? `<span><i class="own"></i>${esc(t.mapOwn)}</span>` : "");
+    const summary = active
+      ? `${esc(t.mapIn)} <b>${active} ${esc(t.mapOf)} ${tiles.length}</b> ${esc(t.mapRegions)}`
+      : esc(t.mapQuiet);
+    return `<div class="sec map${view.stale ? " stale" : ""}"><div class="summary"><b>${esc(t.mapTitle)}</b><span>${summary}</span></div>`
+      + `<div class="tiles">${cells}<div class="legend">${legend}</div></div></div>`;
   }
 
   _journalHtml(section, t, view) {
@@ -1507,6 +1606,34 @@ const STYLE = `<style>
     .lsub { font-size: 11px; }
   }
   @container (max-width: 280px) { .lrow { grid-template-columns: 10px minmax(0, 1fr) auto; } .lpct { display: none; } }
+  .sec.map { font-variant-numeric: tabular-nums; color: var(--primary-text-color); }
+  .sec.map:not(:first-child) { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--uap-line); }
+  .sec.map.note { font-size: 12px; color: var(--uap-muted); }
+  .map .summary { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; font-size: 13px; }
+  .map .summary span { font-size: 12px; color: var(--uap-muted); }
+  .map .summary b { color: var(--primary-text-color); }
+  .tiles { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); grid-auto-rows: 28px; gap: 4px; }
+  .sec.map.stale .tiles { opacity: .45; }
+  .tile { display: grid; place-items: center; min-width: 0; overflow: hidden; font-size: 11.5px; font-weight: 500; border-radius: 6px;
+    background: color-mix(in srgb, var(--primary-text-color) 7%, transparent); color: var(--uap-muted); }
+  .tile:is(.red, .alert), .legend i:is(.red, .alert) { background: #c23644; color: #fff; }
+  .tile.yellow, .legend i.yellow { background: #f7bc42; color: #422900; }
+  .tile:is(.red, .yellow, .alert) { font-weight: 600; }
+  /* Under alert in part of the region only: the same colour, lighter. */
+  .tile.part:is(.red, .alert) { background: color-mix(in srgb, #c23644 45%, transparent); color: var(--primary-text-color); }
+  .tile.part.yellow { background: color-mix(in srgb, #f7bc42 42%, transparent); color: var(--primary-text-color); }
+  .tile.own { outline: 2px solid var(--primary-text-color); outline-offset: 1px; font-weight: 700; }
+  .map .legend { grid-area: 4 / 1 / 6 / 4; display: grid; align-content: center; width: max-content; gap: 2px;
+    color: var(--uap-muted); font-size: 11px; line-height: 13px; }
+  .legend span { display: flex; align-items: center; gap: 6px; }
+  .legend i { width: 9px; height: 9px; border-radius: 3px; }
+  .legend i.own { box-sizing: border-box; border: 1.5px solid var(--primary-text-color); }
+  .legend b { margin-left: auto; padding-left: 4px; color: var(--primary-text-color); }
+  @container (max-width: 340px) {
+    .tiles { grid-auto-rows: 26px; }
+    .tile { font-size: 10.5px; letter-spacing: -.025em; }
+    .map .summary span, .map .legend { font-size: 10.5px; }
+  }
 </style>`;
 
 // Editor words, in Home Assistant's language; the card's own `language` is a setting in it.
@@ -1521,6 +1648,7 @@ const EDITOR_I18N = {
       details: ["Деталі тривоги", "рівень, інші загрози, охоплення, причина"],
       timeline: ["Смуга 24 год", "коли були тривоги за добу"],
       stats: ["Статистика", "частка часу під тривогою, кількість, найдовша й середня тривога за 24 год, 7 днів, сьогодні й місяць; графік за місяць"],
+      map: ["Мапа країни", "тривоги в усіх регіонах України"],
     },
     item: {
       status: { timer: "Тривалість", updated: "Час оновлення", typical: "Зазвичай триває", mig: "Загрози по країні" },
@@ -1539,6 +1667,7 @@ const EDITOR_I18N = {
       details: ["Alert details", "level, other threats, coverage, reason"],
       timeline: ["24 h strip", "when the alerts were over the day"],
       stats: ["Statistics", "share of time under alert, count, longest and average alert over 24 h, 7 days, today and this month; month chart"],
+      map: ["Country map", "alerts in every region of Ukraine"],
     },
     item: {
       status: { timer: "Duration", updated: "Update time", typical: "Usual length", mig: "Country-wide threats" },
@@ -1660,7 +1789,7 @@ class UkraineAlarmProCardEditor extends HTMLElement {
         const button = event.target.closest?.("button");
         if (button?.dataset.move) this._move(button.dataset.move, Number(button.dataset.dir));
         else if (button?.dataset.expand) this._expand(button.dataset.expand);
-        else if (button?.classList.contains("reset")) this._emit({ sections: [...SECTIONS], hide: [] });
+        else if (button?.classList.contains("reset")) this._emit({ sections: [...DEFAULT_SECTIONS], hide: [] });
       });
       this.addEventListener("change", (event) => {
         if (event.target.dataset?.toggle) this._toggle(event.target.dataset.toggle);

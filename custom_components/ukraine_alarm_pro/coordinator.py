@@ -14,6 +14,7 @@ from uuid import uuid4
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -27,6 +28,7 @@ from .const import (
     ISSUE_FEED_UNAVAILABLE,
     RESTORE_MAX_AGE_SECONDS,
     SAVE_DELAY_SECONDS,
+    SIGNAL_MAP,
     STALE_AFTER_SECONDS,
     STORAGE_VERSION,
     snapshot_confirmation_storage_key,
@@ -643,6 +645,7 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
         for listener in tuple(self._region_detail_listeners):
             listener()
         super().async_update_listeners()
+        async_dispatcher_send(self.hass, SIGNAL_MAP)
 
     @callback
     def async_update_percentages(

@@ -127,7 +127,7 @@ def test_card_is_built_from_the_sections_the_user_picked():
     assert ("status,details", "") in {row[:2] for row in sizes.values()}
     assert "timeline" in rendered["card_size"][0][0]  # legacy full = every section
     assert rendered["card_size"][3][0] == rendered["card_size"][0][0]  # unknown layout = full
-    assert "status, details, timeline, stats" in rendered["bad_section"]
+    assert "status, details, timeline, stats, map" in rendered["bad_section"]
     assert rendered["stub"]["sections"] == ["status", "details", "timeline", "stats"]
 
 

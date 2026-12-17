@@ -1,0 +1,111 @@
+"""The card's optional country map section."""
+
+from test_card_browser import page as browser_page_fixture
+from test_card_next_release import _card
+
+page = browser_page_fixture
+
+SUBSCRIBE = """
+window.subs = []; window.unsubs = 0;
+connection.subscribeMessage = (cb, msg) => {
+  subs.push({cb, msg});
+  return window.subscribeFails ? Promise.reject(window.subscribeFails) : Promise.resolve(() => { unsubs += 1; });
+};
+window.pushMap = (tiles, own = "14") => subs.at(-1).cb({tiles, own});
+undefined;
+"""
+TILES = """[
+  {id: "14", name: "Київська область", level: "red", coverage: "whole"},
+  {id: "22", name: "Харківська область", level: "yellow", coverage: "partial"},
+  {id: "27", name: "Львівська область", level: "none", coverage: "none"},
+  {id: "28", name: "Донецька область", level: "alert", coverage: "whole"},
+  {id: "777", name: "Невідомий регіон", level: "red", coverage: "whole"},
+]"""
+
+
+async def _map_card(page, config="{ sections: ['status', 'map'] }"):
+    await page.evaluate("window.hass = makeHass()")
+    await page.evaluate(SUBSCRIBE)
+    await page.evaluate(_card(config))
+    await page.clock.run_for(50)
+
+
+async def test_map_is_off_unless_picked(page):
+    await _map_card(page, "{}")
+    assert await page.evaluate("subs.length") == 0
+    assert await page.evaluate("c.shadowRoot.querySelector('.sec.map')") is None
+    stub = await page.evaluate("customElements.get('ukraine-alarm-pro-card').getStubConfig(makeHass())")
+    assert "map" not in stub["sections"]
+
+
+async def test_map_subscribes_once_with_the_card_region_and_draws_the_tiles(page):
+    await _map_card(page)
+    assert await page.evaluate("subs.map((s) => s.msg)") == [
+        {"type": "ukraine_alarm_pro/map/subscribe", "region_id": "31"},
+    ]
+    await page.evaluate(f"pushMap({TILES})")
+    tiles = await page.evaluate("""[...c.shadowRoot.querySelectorAll('.sec.map .tile')]
+      .map((el) => [el.textContent.trim(), el.className])""")
+    assert tiles == [
+        ["Kyiv", "tile red own"],
+        ["Khar", "tile yellow part"],
+        ["Lviv", "tile quiet"],
+        ["Don", "tile alert"],
+    ]
+    # Every other change of state redraws, but never subscribes again.
+    await page.evaluate("hass = {...hass}; c.hass = hass")
+    assert await page.evaluate("subs.length") == 1
+    summary = await page.evaluate("c.shadowRoot.querySelector('.sec.map .summary').textContent")
+    assert "Alerts in 3 of 4 regions" in summary
+    legend = await page.evaluate("c.shadowRoot.querySelector('.sec.map .legend').textContent")
+    assert "Red1" in legend.replace(" ", "")
+    assert "Yellow1" in legend.replace(" ", "")
+    assert "Other1" in legend.replace(" ", "")
+    title = await page.evaluate("c.shadowRoot.querySelector('.tile.part').title")
+    assert title == "Харківська область · Yellow · part of the region"
+
+
+async def test_ukrainian_labels_and_a_quiet_country(page):
+    await _map_card(page, "{ sections: ['map'], language: 'uk' }")
+    await page.evaluate("""pushMap([{id: "14", name: "Київська область", level: "none", coverage: "none"}])""")
+    text = await page.evaluate("c.shadowRoot.querySelector('.sec.map').textContent")
+    assert "Україна зараз" in text
+    assert "Тривог немає" in text
+    assert await page.evaluate("c.shadowRoot.querySelector('.tile').textContent.trim()") == "Київ"
+
+
+async def test_map_unsubscribes_when_removed_or_dropped(page):
+    await _map_card(page)
+    await page.evaluate("c.setConfig({ entity: 'binary_sensor.uap_31_alert', sections: ['status'] })")
+    await page.clock.run_for(50)
+    assert await page.evaluate("unsubs") == 1
+    await page.evaluate("c.setConfig({ entity: 'binary_sensor.uap_31_alert', sections: ['map'] })")
+    await page.clock.run_for(50)
+    assert await page.evaluate("subs.length") == 2
+    await page.evaluate("c.remove()")
+    await page.clock.run_for(50)
+    assert await page.evaluate("unsubs") == 2
+
+
+async def test_older_integration_explains_the_missing_map(page):
+    await page.evaluate("window.subscribeFails = {code: 'unknown_command', message: 'Unknown command.'}")
+    await _map_card(page)
+    note = await page.evaluate("c.shadowRoot.querySelector('.sec.map').textContent")
+    assert "restart" in note.lower()
+    await page.evaluate("hass = {...hass}; c.hass = hass")
+    assert await page.evaluate("subs.length") == 1
+
+
+async def test_stale_data_dims_the_map(page):
+    await _map_card(page)
+    await page.evaluate(f"pushMap({TILES})")
+    await page.evaluate("""hass.states['binary_sensor.uap_data_stale'] = {...hass.states['binary_sensor.uap_data_stale'],
+      state: 'on', last_updated: 'b'}; c.hass = {...hass}""")
+    assert await page.evaluate("c.shadowRoot.querySelector('.sec.map').classList.contains('stale')")
+
+
+async def test_editor_offers_the_map_section(page):
+    await page.evaluate("""window.ed = document.createElement('ukraine-alarm-pro-card-editor');
+      ed.setConfig({ entity: 'binary_sensor.uap_31_alert' }); document.body.appendChild(ed);""")
+    rows = await page.evaluate("[...ed.querySelectorAll('[data-toggle]')].map((el) => [el.dataset.toggle, el.checked])")
+    assert ["map", False] in rows

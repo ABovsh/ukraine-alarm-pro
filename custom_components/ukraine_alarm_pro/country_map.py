@@ -1,0 +1,124 @@
+"""The whole country at oblast level, for the card's map section.
+
+Computed on request from the map the integration already holds and pushed to
+subscribed cards over the WebSocket API: no entity, no attribute and nothing
+in the recorder.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import voluptuous as vol
+from homeassistant.components import websocket_api
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+
+from .api.errors import TransportError
+from .const import DOMAIN, SIGNAL_MAP
+from .models import Alert, Snapshot, air_alert_levels, region_alerts
+from .regions import _async_load_cache, async_get_region_tree
+
+# Cities the region tree lists beside their oblast share the oblast's tile.
+CITY_TILES = {"31": "14", "564": "12", "926": "17", "1293": "22"}
+# The tree's test region is never on a map.
+SKIP = frozenset({"0"})
+
+
+def _level(found: list[Alert]) -> str:
+    if not found:
+        return "none"
+    air = air_alert_levels(found)
+    for level in ("red", "yellow"):
+        if level in air:
+            return level
+    # Shelling, street fights or an air alert without a published level.
+    return "alert"
+
+
+def _tile_of(tree: dict[str, dict[str, Any]], region_id: str) -> str | None:
+    info = tree.get(region_id)
+    if info is None:
+        return None
+    top = info["ancestors"][-1] if info["ancestors"] else region_id
+    tile = CITY_TILES.get(top, top)
+    return tile if tile in tree and tile not in SKIP else None
+
+
+def country_tiles(snap: Snapshot | None, tree: dict[str, dict[str, Any]]) -> list[dict[str, str]]:
+    """One tile per oblast: the highest air level and whether all of it is covered."""
+    members: dict[str, list[str]] = {}
+    for rid, info in tree.items():
+        if info["ancestors"] or rid in SKIP:
+            continue
+        tile = _tile_of(tree, rid)
+        if tile is not None:
+            members.setdefault(tile, []).append(rid)
+    tiles = []
+    for tile, rids in members.items():
+        found: list[Alert] = []
+        if snap is not None:
+            for rid in rids:
+                found += region_alerts(snap, rid, (), tree[rid]["descendants"])
+        whole = any(alert.region_id == tile for alert in found)
+        tiles.append({
+            "id": tile,
+            "name": tree[tile]["name"],
+            "level": _level(found),
+            "coverage": "none" if not found else "whole" if whole else "partial",
+        })
+    return sorted(tiles, key=lambda tile: (len(tile["id"]), tile["id"]))
+
+
+async def _async_tree(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
+    """The saved tree first: a page load must not wait for the network."""
+    cached = await _async_load_cache(hass)
+    if cached is not None:
+        return cached[0]
+    flat, _ = await async_get_region_tree(hass)
+    return flat
+
+
+def _snapshot(hass: HomeAssistant) -> Snapshot | None:
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if entry.state is ConfigEntryState.LOADED:
+            return entry.runtime_data.data
+    return None
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/map/subscribe",
+    vol.Optional("region_id"): cv.string,
+})
+@websocket_api.async_response
+async def _websocket_map(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    try:
+        tree = await _async_tree(hass)
+    except TransportError:
+        connection.send_error(msg["id"], "region_tree_unavailable", "The region tree is unavailable")
+        return
+    own = _tile_of(tree, msg["region_id"]) if "region_id" in msg else None
+    sent: list[dict[str, str]] | None = None
+
+    @callback
+    def push() -> None:
+        nonlocal sent
+        tiles = country_tiles(_snapshot(hass), tree)
+        if tiles == sent:
+            return
+        sent = tiles
+        connection.send_message(websocket_api.event_message(msg["id"], {"tiles": tiles, "own": own}))
+
+    connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_MAP, push)
+    connection.send_result(msg["id"])
+    push()
+
+
+@callback
+def async_register_map(hass: HomeAssistant) -> None:
+    """Register the map subscription command."""
+    websocket_api.async_register_command(hass, _websocket_map)

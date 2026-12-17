@@ -88,8 +88,9 @@ set their order there.
 | --- | --- | --- |
 | Status | region name, alert or quiet, how long the alert has lasted or how long since the all clear, and during an alert how long alerts in this region usually last | duration, update time, usual length, country-wide threats |
 | Alert details | level, other threats, coverage (the whole region or part of it) and reason | each of the four |
-| 24 h strip | when the alerts were over the last day, marked at 00:00, 06:00, 12:00 and 18:00 | — |
+| 24 h strip | when the alerts were over the last day, marked at hours 00, 06, 12 and 18 | — |
 | Statistics | a table with a row per period (today since local midnight, 24 h, 7 days, the current month). Columns: share of time under alert with a bar, total, count, longest and average alert. On a narrow card the type and column gaps shrink | each period; the bar, the total, count, longest and average columns; the lamp; the month chart |
+| Country map | a tile per oblast: red or yellow alert level, a lighter tile when only part of the oblast is under alert, your region outlined; how many regions are under alert. Creates no entities and no database writes. Off by default | — |
 
 - Alert details appear only during an alert. Without the "Alert details" section the
   level is shown next to the region name.
@@ -147,11 +148,12 @@ entity: binary_sensor.uap_31_alert  # optional with a single region
 #   - binary_sensor.uap_31_alert
 #   - binary_sensor.uap_692_alert
 name: Home                          # optional
-sections:                           # optional; without it, every section in this order
+sections:                           # optional; without it, four sections in this order
   - status
   - details
   - timeline
   - stats
+#  - map                            # the country map, only when added
 hide:                               # optional: section items not to show
   - details.reason
 language: auto                      # auto (Home Assistant language), uk or en
@@ -165,7 +167,7 @@ hold_action:                        # optional
 Items for `hide`: `status.timer`, `status.updated`, `status.typical`, `status.mig` (the whole country-wide threats line), `details.level`, `details.types`,
 `details.coverage`, `details.reason`, `stats.day`, `stats.week`, `stats.today`, `stats.month`, `stats.bar`, `stats.total`, `stats.count`, `stats.longest`, `stats.average`, `stats.lamp`, `stats.chart`. The 0.12 `records` section no longer exists: its numbers are in the statistics table, and it is skipped in saved cards. Cards saved with
 `layout:` before 0.12 open with the matching sections: `compact` — "Status" without the
-update time and the usual length, `status` — "Status" and "Alert details", `full` — every section.
+update time and the usual length, `status` — "Status" and "Alert details", `full` — every section but the map.
 
 Under the table is a chart of the current month: a bar per day, its height the hours
 under alert out of 24. The longest day is highlighted. The tooltip on a bar gives the
