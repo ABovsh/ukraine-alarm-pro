@@ -470,6 +470,9 @@ class AlertClearedSensor(RegionSensor):
 
     @callback
     def _journal_changed(self):
+        regions = self.coordinator.journal_regions
+        if regions is not None and self._region_id not in regions:
+            return
         value = self.native_value
         if value == self._published:
             return

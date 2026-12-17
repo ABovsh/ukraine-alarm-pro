@@ -53,7 +53,7 @@ This project follows [Semantic Versioning](https://semver.org/).
   fix, one failure could leave an ended alert open and make it longer.
 - If the alert journal cannot be read at startup because of a disk error, the
   saved journal is no longer overwritten. When the file can be read again, the
-  integration reloads and keeps its history.
+  alerts recorded since startup are added to it.
 - After a data gap during which a region's alert was replaced by a new one, the
   all clear no longer reports an observed duration that includes the gap.
 - A backward clock correction no longer produces a negative observed duration.
@@ -64,6 +64,18 @@ This project follows [Semantic Versioning](https://semver.org/).
 - After an all clear, the card's 24-hour strip stops showing an alert as ongoing,
   even if the journal refresh failed. The card also no longer reloads typical
   durations on every alert update.
+- If the region list from the alert service arrived without an oblast's
+  districts while regions were being changed in Configure, the stored districts
+  of that oblast were removed and their alerts no longer turned the oblast on.
+  Districts missing from the list are now kept.
+- A data frame without the MiG launch flag no longer ends a launch, so the same
+  launch is no longer announced twice on the MiG event.
+- When a different alert replaced the previous one during a data gap, its first
+  red or yellow level could be reported as an update instead of an escalation.
+- A new reason or coverage during an ongoing alert no longer rewrites the whole
+  alert journal on disk; only the small confirmation file is updated.
+- A change in one region no longer makes every region's "last cleared" sensor
+  re-scan its history.
 
 ## [0.17.0] - 2026-11-30
 

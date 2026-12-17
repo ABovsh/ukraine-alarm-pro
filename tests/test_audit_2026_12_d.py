@@ -445,12 +445,11 @@ async def test_s1_08_an_unreadable_journal_is_never_overwritten():
 
     with pytest.raises(Exception, match="unreadable"):
         await history.async_flush()  # still unreadable: no write, retried later
-    assert store.saves == 0 and not history.readable_again
+    assert store.saves == 0 and store.data is saved and not history.recovered
 
-    await history.async_flush()  # readable again: still no write, a reload takes over
-    await history.async_flush()
-    assert store.saves == 0 and history.readable_again
-    assert store.data is saved
+    await history.async_flush()  # readable again: the saved journal plus this session
+    assert store.saves == 1 and history.recovered
+    assert store.data["episodes"][0] == saved["episodes"][0]
 
 
 async def test_s1_08_a_damaged_journal_still_starts_a_new_one():
@@ -464,28 +463,6 @@ async def test_s1_08_a_damaged_journal_still_starts_a_new_one():
     await history.async_load()
     await history.async_flush()
     assert store.saves == 1 and store.data["episodes"] == []
-
-
-async def test_s1_08_coordinator_reloads_once_the_journal_reads_again(
-    hass, enable_custom_integrations
-):
-    entry, _push = await _setup(hass)
-    coordinator = entry.runtime_data
-    coordinator.history.readable_again = False
-
-    async def flush():
-        coordinator.history.readable_again = True
-
-    with (
-        patch.object(coordinator.history, "async_flush", side_effect=flush),
-        patch.object(hass.config_entries, "async_schedule_reload") as reload,
-    ):
-        await coordinator.async_flush_history()  # unload or shutdown: no reload
-        reload.assert_not_called()
-        now = dt_util.utcnow()
-        await coordinator.async_flush_history(now)  # the periodic timer
-        await coordinator.async_flush_history(now)
-    reload.assert_called_once_with(entry.entry_id)
 
 
 async def test_s1_01_a_new_declaration_after_a_gap_has_no_known_start(

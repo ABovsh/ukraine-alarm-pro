@@ -29,6 +29,9 @@ _LOGGER = logging.getLogger(__name__)
 HISTORY_STORAGE_VERSION = 1
 MAX_HISTORY_DAYS = 90
 MAX_HISTORY_EPISODES = 10000  # Per region; trimming also limits claimed coverage.
+# Calls kept while the saved journal is unreadable; confirmations coalesce,
+# so this covers weeks of alerts in a few MB at most.
+MAX_REPLAY_CALLS = 20000
 _AIR_RANK = {"none": 0, "unrecognized": 1, "yellow": 2, "red": 3}
 _FIELDS = (
     "episode_id",
@@ -164,9 +167,13 @@ class AlertHistory:
         self._open_gaps: dict[str, str] = {}
         self._resync: set[str] = set()
         # The saved journal could not be read (an I/O error, not damage): never
-        # overwrite it. Once it reads again, a reload loads it the normal way.
+        # overwrite it. This session's calls are recorded meanwhile; once the
+        # file reads again it is loaded and they are replayed on top of it.
         self._unreadable = False
-        self.readable_again = False
+        self._replay: list[list[Any]] | None = None
+        self._replay_ids: list[str] | None = None
+        self._recording: list[Any] | None = None
+        self.recovered = False
         self._retained_from: dict[str, str] = {}
         # Official history imported by 0.15.0 and earlier: read, never added to,
         # gone once it leaves the retention window.
@@ -196,6 +203,7 @@ class AlertHistory:
                     err,
                 )
                 self._unreadable = True
+                self._replay = []
             else:
                 _LOGGER.warning("Alert history unreadable (%s) — starting a new one", err)
             stored = None
@@ -295,6 +303,8 @@ class AlertHistory:
         for the all-threat binary-sensor definition.
         """
         at = at.astimezone(dt_util.UTC)
+        if self._replay is not None:
+            self._record_confirm(tuple(region_ids), at)
         stamp = at.isoformat()
         changed = self._beat_store is None
         for rid in region_ids:
@@ -317,12 +327,29 @@ class AlertHistory:
 
     def mark_gap(self, region_ids: Iterable[str]) -> None:
         """Keep gaps even when the last known state was quiet."""
+        region_ids = tuple(region_ids)
+        if self._replay is not None:
+            self._record(["mark_gap", region_ids])
         for rid in region_ids:
             if rid in self._confirmed and rid not in self._open_gaps:
                 self._open_gaps[rid] = self._confirmed[rid]
                 self._version += 1
 
     def handle_event(self, event_type: str, payload: dict[str, Any]) -> None:
+        entry = ["event", event_type, dict(payload), None]
+        if self._replay is not None:
+            self._record(entry)
+        if self._replay is None:
+            self._handle_event(event_type, payload)
+            return
+        # Calls made while handling the event are replayed by the event itself.
+        replay, self._replay, self._recording = self._replay, None, entry
+        try:
+            self._handle_event(event_type, payload)
+        finally:
+            self._replay, self._recording = replay, None
+
+    def _handle_event(self, event_type: str, payload: dict[str, Any]) -> None:
         region_id = payload["region_id"]
         current = payload["current"]
         at = payload["observed_at"]
@@ -332,6 +359,12 @@ class AlertHistory:
         else:
             self.confirm([region_id], _parse(at))
         episode = self._active.get(region_id)
+        # What the journal keeps of an ongoing episode; a new reason or coverage
+        # alone is not part of it and must not rewrite the whole file.
+        kept = None if episode is None else (
+            episode["observed_started_at"], episode["had_gap"],
+            len(episode["active_types_seen"]), episode["maximum_air_level"],
+        )
         if episode is not None and _parse(at) < _parse(episode["observed_started_at"]):
             # UTC can move backwards while an episode is open. Its old start
             # belongs to an uncertain clock: retain the episode without a
@@ -342,7 +375,7 @@ class AlertHistory:
         if current["active"]:
             if episode is None:
                 episode = self._active[region_id] = {
-                    "episode_id": uuid.uuid4().hex[:12],
+                    "episode_id": self._new_episode_id(),
                     "region_id": region_id,
                     "observed_started_at": at,
                     "declared_started_at": current.get("declared_started_at"),
@@ -362,6 +395,12 @@ class AlertHistory:
             level = current.get("air_level", "none")
             if _AIR_RANK.get(level, 0) > _AIR_RANK.get(episode["maximum_air_level"], 0):
                 episode["maximum_air_level"] = level
+            if kept == (
+                episode["observed_started_at"], episode["had_gap"],
+                len(episode["active_types_seen"]), episode["maximum_air_level"],
+            ):
+                self._prune(region_id)
+                return
         elif episode is not None:
             # After a gap the end was detected now; the exact moment is unknown.
             if origin != "live":
@@ -392,9 +431,7 @@ class AlertHistory:
                     await self._store.async_load()
                 except Exception as err:
                     raise HistoryUnreadableError(f"saved journal still unreadable: {err}") from err
-                # Readable now: this session's journal must not replace it.
-                self.readable_again = True
-                return
+                await self._async_recover()
             # Daily retention; a feed with no news still has to trim old episodes.
             self._prune()
             if self._version == self._saved_version:
@@ -426,6 +463,78 @@ class AlertHistory:
             self._saved_version = version
             # The journal carries the same stamps.
             self._beat_saved = beat
+
+    def _record(self, entry: list[Any]) -> None:
+        """Keep a call for replay while the saved journal is unreadable."""
+        if self._replay is None:
+            return
+        if len(self._replay) >= MAX_REPLAY_CALLS:
+            _LOGGER.warning(
+                "Alert history unreadable for too long — this session's alerts "
+                "will not be added to it when it reads again"
+            )
+            self._replay = None
+            return
+        self._replay.append(entry)
+
+    def _new_episode_id(self) -> str:
+        """A new id; a replayed episode keeps the one it was given first."""
+        if self._replay_ids is not None:
+            return self._replay_ids.pop(0) if self._replay_ids else uuid.uuid4().hex[:12]
+        episode_id = uuid.uuid4().hex[:12]
+        if self._recording is not None:
+            self._recording[3] = episode_id
+        return episode_id
+
+    def _record_confirm(self, region_ids: tuple[str, ...], at: datetime) -> None:
+        # A run of confirmations only moves the stamp: keep its first and last.
+        last = self._replay[-1] if self._replay else None
+        if last and last[0] == "confirm" and last[1] == region_ids and at >= last[3]:
+            last[3] = at
+        else:
+            self._record(["confirm", region_ids, at, at])
+
+    async def _async_recover(self) -> None:
+        """Load the journal that reads again, then replay this session onto it.
+
+        The result is what an uninterrupted journal would hold after a restart
+        at this session's start: the time between its last confirmation and
+        this session's first data is a gap, as after any restart.
+        """
+        replay, self._replay = self._replay or [], None
+        fresh = AlertHistory(
+            self._store,
+            now=self._now,
+            max_days=self._max_age.days,
+            max_episodes=self._max_episodes,
+            heartbeat_store=self._beat_store,
+        )
+        await fresh.async_load()
+        if fresh._unreadable:
+            self._replay = replay
+            raise HistoryUnreadableError("saved journal still unreadable")
+        for entry in replay:
+            if entry[0] == "confirm":
+                fresh.confirm(entry[1], entry[2])
+                if entry[3] != entry[2]:
+                    fresh.confirm(entry[1], entry[3])
+            elif entry[0] == "mark_gap":
+                fresh.mark_gap(entry[1])
+            else:
+                fresh._replay_ids = [entry[3]] if entry[3] else []
+                fresh.handle_event(entry[1], entry[2])
+                fresh._replay_ids = None
+        state = dict(fresh.__dict__)
+        state.pop("_flush_lock")
+        version = max(self._version, fresh._version) + 1
+        self.__dict__.update(state)
+        self._version = version
+        self._saved_version = 0
+        self.recovered = True
+        _LOGGER.warning(
+            "The saved alert history is readable again — %d calls of this session added to it",
+            len(replay),
+        )
 
     def _prune(self, region_id: str | None = None) -> None:
         now = self._now()
