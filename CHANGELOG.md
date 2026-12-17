@@ -3,24 +3,20 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
-## [0.19.0] - Unreleased
+## Unreleased
 
 ### ✨ Added
 
-- Card: an optional **Country map** section (`map`), off by default. A map of
-  Ukraine with real oblast borders (Natural Earth, public domain) shows each
-  oblast's red or yellow alert level, a lighter fill marks an alert in part of
-  the oblast, and your region is outlined. The integration pushes the
-  map to the card over the WebSocket API (`ukraine_alarm_pro/map/subscribe`);
-  it adds no entities, attributes or recorder writes.
+- **Card: a Country map shows alerts across Ukraine.** Off by default, it shows red and yellow alert levels within real oblast borders, with lighter shading for partial alerts and an outline around your region.
 
 ### 🔧 Changed
 
-- Card: the status comes first with the region under it; the usual alert length
-  sits at the end of its bar, with the spread and sample size in its tooltip.
-- Card: softer alert tints, a thin state-coloured border on a status-only card,
-  a lightly tinted quiet one, bare hours on the 24 h strip, a quieter statistics
-  table and list, and colours that follow the dashboard theme.
+- **Card: the alert status comes first, with the region name under it.** The new order applies to single-region cards with Status enabled.
+- **Card: the usual alert length sits at the end of its bar.** During an alert, the tooltip shows the median, the length one in four alerts exceeds, and the number of days covered.
+- **Card: a calmer look that follows the dashboard theme.**
+  - Softer alert tints; a Status-only card gets a thin state-coloured border and turns lightly green when quiet.
+  - The 24 h strip shows bare hours, such as `06` for `06:00`.
+  - The Statistics table drops row dividers, and region-list markers have softer halos.
 
 ## [0.18.0] - 2026-12-17
 
