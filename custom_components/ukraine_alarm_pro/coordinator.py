@@ -12,7 +12,7 @@ from typing import Any
 from uuid import uuid4
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CoreState, HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -101,6 +101,7 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
         self._save_lock = asyncio.Lock()
         self._save_failed = False
         self._history_save_failed = False
+        self._history_reload_scheduled = False
         self.changed_regions: set[str] | None = None
         self._dependents: dict[str, set[str]] = {}
         for rid, info in self._regions.items():
@@ -551,6 +552,17 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
             self._history_save_failed = True
         else:
             self._history_save_failed = False
+            if (
+                _now is not None  # the periodic timer, never unload or shutdown
+                and self.hass.state is CoreState.running
+                and self.history.readable_again
+                and not self._history_reload_scheduled
+            ):
+                # The journal that was unreadable at setup reads again: load it
+                # through a reload instead of replacing it with this session's.
+                self._history_reload_scheduled = True
+                _LOGGER.warning("The saved alert history is readable again — reloading")
+                self.hass.config_entries.async_schedule_reload(self.config_entry.entry_id)
 
     @property
     def _regions(self) -> dict[str, dict[str, Any]]:

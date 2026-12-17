@@ -346,6 +346,7 @@ async def test_daily_quality_respects_legacy_journal_before_per_region_tracking(
     history, clock = await _journal(hass, now)
     _episode(history, datetime(2026, 10, 2, 3, tzinfo=UTC), datetime(2026, 10, 2, 4, tzinfo=UTC))
     # An upgraded journal contains recordings before it began tracking live_since.
+    history._live_since_complete = False
     history._live_since["31"] = datetime(2026, 10, 4, 3, tzinfo=UTC).isoformat()
     history.confirm(["31"], clock["now"])
     day = history.calendar("31")["month"]["daily"][1]

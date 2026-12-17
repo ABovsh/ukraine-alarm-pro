@@ -12,9 +12,18 @@ import itertools
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from .models import MAX_AFFECTED_REGIONS, RegionView, ThreatLevel
+
+
+def _before(stamp: str, other: str) -> bool:
+    """True when `stamp` is earlier than `other`; unparsable stamps compare as not."""
+    try:
+        return datetime.fromisoformat(stamp) < datetime.fromisoformat(other)
+    except (TypeError, ValueError):
+        return False
 
 SCHEMA_VERSION = 1
 
@@ -179,6 +188,19 @@ class AlertEventHub:
                 # report where things stand instead of replaying guesses.
                 event_type = EVENT_RESYNCED
             since = self._since.get(region_id)
+            if (
+                since is not None
+                and since[1]
+                and origin != ORIGIN_LIVE
+                and previous is not None
+                and previous.declared_started_at != current.declared_started_at
+            ):
+                # Across a gap the declaration changed: the alert that started
+                # then may have ended, so its start is no longer this one's.
+                since = self._since[region_id] = (since[0], False)
+            if since is not None and since[1] and _before(observed_at, since[0]):
+                # The wall clock went back: an elapsed time would be negative.
+                since = self._since[region_id] = (since[0], False)
             if current.active and since is None:
                 self._since[region_id] = (observed_at, event_type == EVENT_STARTED)
             elif not current.active:

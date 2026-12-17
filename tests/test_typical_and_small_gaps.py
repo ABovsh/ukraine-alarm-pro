@@ -53,6 +53,7 @@ async def test_other_doubts_still_leave_the_share_unknown():
 async def _alerts(minutes, *, now=T0, extra=()):
     history, clock = _hist(FakeStore(), now=now - timedelta(days=95))
     await history.async_load()
+    history.confirm(["31"], clock["now"])  # data from the journal's first day
     starts = [now - timedelta(days=i + 1) for i in range(len(minutes))]
     for (start, length) in [*zip(starts, minutes, strict=True), *extra]:
         declared = start.isoformat()
@@ -91,6 +92,7 @@ async def test_a_young_journal_says_how_many_days_it_covers():
     now = datetime(2026, 11, 12, 12, tzinfo=UTC)
     history, clock = _hist(FakeStore(), now=now - timedelta(days=20))
     await history.async_load()
+    history.confirm(["31"], clock["now"])  # data from the journal's first day
     for i in range(12):
         start = now - timedelta(days=i + 1)
         history.handle_event("started", _payload("started", start, active=True, declared=start.isoformat()))

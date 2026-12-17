@@ -66,6 +66,20 @@ def history_storage_key(entry_id: str) -> str:
     return f"{DOMAIN}.history.{entry_id}"
 
 
+class HistoryUnreadableError(Exception):
+    """The saved journal cannot be read yet; nothing was written."""
+
+
+def _io_error(err: BaseException) -> bool:
+    """An OSError anywhere in the cause chain: the file may read again later."""
+    seen: BaseException | None = err
+    while seen is not None:
+        if isinstance(seen, OSError):
+            return True
+        seen = seen.__cause__
+    return False
+
+
 def heartbeat_storage_key(entry_id: str) -> str:
     return f"{DOMAIN}.heartbeat.{entry_id}"
 
@@ -133,6 +147,9 @@ class AlertHistory:
         self._active: dict[str, dict[str, Any]] = {}
         self._completed: list[dict[str, Any]] = []
         self._created_at: str | None = None
+        # Set for journals created with per-region first sight: each region's
+        # coverage then starts at its own first data, not at the journal's creation.
+        self._live_since_complete = False
         self._version = 0
         self._saved_version = 0
         self._flush_lock = asyncio.Lock()
@@ -146,6 +163,10 @@ class AlertHistory:
         self._gaps: dict[str, list[tuple[str, str]]] = {}
         self._open_gaps: dict[str, str] = {}
         self._resync: set[str] = set()
+        # The saved journal could not be read (an I/O error, not damage): never
+        # overwrite it. Once it reads again, a reload loads it the normal way.
+        self._unreadable = False
+        self.readable_again = False
         self._retained_from: dict[str, str] = {}
         # Official history imported by 0.15.0 and earlier: read, never added to,
         # gone once it leaves the retention window.
@@ -168,7 +189,15 @@ class AlertHistory:
             stored = await self._store.async_load()
         # A broken journal must never break the entry or the alert map.
         except Exception as err:  # noqa: BLE001
-            _LOGGER.warning("Alert history unreadable (%s) — starting a new one", err)
+            if _io_error(err):
+                _LOGGER.warning(
+                    "Alert history unreadable (%s) — keeping the saved file, "
+                    "this session's journal stays in memory until it reads again",
+                    err,
+                )
+                self._unreadable = True
+            else:
+                _LOGGER.warning("Alert history unreadable (%s) — starting a new one", err)
             stored = None
         if isinstance(stored, dict):
             active = stored.get("active")
@@ -187,6 +216,7 @@ class AlertHistory:
                 ]
             if _parse(stored.get("created_at")) is not None:
                 self._created_at = stored["created_at"]
+            self._live_since_complete = stored.get("live_since_complete") is True
             # Additive schema: v1 episodes stay readable. Old global coverage
             # did not tell imported air history from all threats, so it cannot
             # certify a new percentage sensor's denominator.
@@ -229,6 +259,7 @@ class AlertHistory:
         if self._created_at is None:
             # History before this moment is unknown, not empty.
             self._created_at = self._now().isoformat()
+            self._live_since_complete = True
             self._version += 1
         await self._async_load_heartbeat()
         self._index = {}
@@ -356,6 +387,14 @@ class AlertHistory:
         that a steady stream of events could postpone forever.
         """
         async with self._flush_lock:
+            if self._unreadable:
+                try:
+                    await self._store.async_load()
+                except Exception as err:
+                    raise HistoryUnreadableError(f"saved journal still unreadable: {err}") from err
+                # Readable now: this session's journal must not replace it.
+                self.readable_again = True
+                return
             # Daily retention; a feed with no news still has to trim old episodes.
             self._prune()
             if self._version == self._saved_version:
@@ -380,6 +419,7 @@ class AlertHistory:
                         "retained_from": self._retained_from,
                         "official_since": self._official_since,
                         "official_spans": self._official_spans,
+                        "live_since_complete": self._live_since_complete,
                     }
                 )
             )
@@ -650,8 +690,6 @@ class AlertHistory:
         retained = _parse(self._retained_from.get(region_id))
         confirmed = _parse(self._confirmed.get(region_id))
         gaps = shared.gaps
-        if shared.opened is None and confirmed is not None and region_id in self._resync:
-            gaps = [*gaps, (confirmed, now)]
         for bucket, lo, hi in zip(daily, bounds, bounds[1:], strict=False):
             bucket["observed_duration_seconds"] = round(bucket["observed_duration_seconds"])
             if coverage_start is None or (lo < hi <= coverage_start):
@@ -700,6 +738,8 @@ class AlertHistory:
         own = _parse(self._live_since.get(region_id))
         if own is None and not (self._index.get(region_id) or region_id in self._active):
             return None
+        if own is not None and self._live_since_complete:
+            return self._live_since[region_id]
         first = min(filter(None, map(_parse, self._live_since.values())), default=None)
         if own is not None and first is not None and own > first:
             return self._live_since[region_id]
@@ -758,6 +798,11 @@ class AlertHistory:
         opened = _parse(self._open_gaps.get(region_id))
         if opened is not None:
             gaps.append((opened, now))
+        elif region_id in self._resync:
+            # Restored, no data yet: the time since the last confirmation is unseen.
+            confirmed = _parse(self._confirmed.get(region_id))
+            if confirmed is not None and confirmed < now:
+                gaps.append((confirmed, now))
         return _WindowInputs(spans, gaps, opened)
 
     def _window(

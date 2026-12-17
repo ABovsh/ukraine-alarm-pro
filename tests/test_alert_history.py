@@ -173,6 +173,7 @@ async def test_summary_uses_local_days_and_reports_coverage_start(hass: HomeAssi
     now = datetime(2026, 9, 15, 12, 0, tzinfo=kyiv)
     history, _ = _hist(now=now.astimezone(UTC))
     await history.async_load()
+    history._live_since_complete = False  # recorded before per-region first sight
     # 23:30 -> 00:30 local: only 30 min belong to today.
     start = datetime(2026, 9, 14, 23, 30, tzinfo=kyiv)
     history.handle_event("started", _payload("started", start, active=True))
