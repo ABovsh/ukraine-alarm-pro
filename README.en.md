@@ -77,7 +77,7 @@ list. You can combine them, for example a list of all regions and a full card fo
 
 | Several regions | One region |
 | --- | --- |
-| <img src="docs/images/card-regions-0.18.0.png" alt="Compact list: threats under the country-wide label, a line per region with the state, duration and share of time under alert over 24 h" width="400"> | <img src="docs/images/card-full-0.18.0.png" alt="Full card: country-wide threats, status, how long alerts usually last, alert details, day strip, statistics table and the selected day on the month chart" width="400"> |
+| <img src="docs/images/card-regions-0.19.0.png" alt="Compact list: threats under the country-wide label, a line per region with the state, duration and share of time under alert over 24 h" width="400"> | <img src="docs/images/card-full-0.19.0.png" alt="Full card: country-wide threats, status, how long alerts usually last, alert details, day strip, statistics table and the selected day on the month chart" width="400"> |
 
 The values in the screenshots are examples.
 
@@ -96,10 +96,11 @@ set their order there.
   level is shown next to the region name.
 - The map's reason, such as "Ракетна загроза (червоний рівень)", goes into the level
   label: "Ракетна загроза · red". It gets a line of its own only when the level label is hidden.
-- "Usually ~33 min, one in four over 1 h 10 min": the median length of the region's
-  finished alerts over 90 days and the length one in four of them exceeds. The line shows
-  only during an alert and with at least 10 alerts in the journal. Its bar shows how long
-  the current alert has run; the marks on it are those two values.
+- "Usually ~33 min" at the end of the bar: the median length of the region's finished
+  alerts over 90 days. The bar shows only during an alert and with at least 10 alerts in
+  the journal. It shows how long the current alert has run. Its marks are the median and
+  the length one in four alerts exceeds. Both values and the number of days are in the
+  bar's tooltip.
 - When data is stale the card says "No fresh data", not "All quiet", and shows the
   update time in red. An active alert on stale data gets a separate warning.
 - During an alert the card is tinted in the level's colour.
@@ -119,6 +120,26 @@ outside the chart, or press Esc to restore the usual caption. Hatching on the
 month chart marks days with partial data or days before observations began.
 Taps inside the chart select details and do not run the card's `tap_action`.
 
+### Country map
+
+<img src="docs/images/card-map-0.19.0.png" alt="A card with the Country map section only: country-wide threats, red and yellow oblast tiles, your own region outlined and a legend counting the regions at each level" width="400">
+
+The map is a separate card section, off by default. Switch it on in the editor: add it
+under the full card or keep it as the only section, as in the picture.
+
+- A red or yellow tile is the alert level in the oblast. A lighter tile means an alert in
+  part of the oblast only. A grey one means no alert. A threat without a level, such as
+  shelling, is red too and counted as "Other" in the legend.
+- The outlined tile is the oblast of the card's region. The cities of Kyiv, Kharkiv,
+  Zaporizhzhia and Mykolaiv are shown on their oblasts' tiles.
+- The legend counts the regions at each level; the line on top says how many of the 25
+  regions are under alert.
+- When data is stale the tiles fade.
+
+The map changes as soon as the alert map does. The integration pushes it to the card over
+the WebSocket API and creates no entities or database writes for it. After updating to
+0.19.0 the map appears once Home Assistant restarts.
+
 ### Adding the card
 
 1. After installing the integration, reload Home Assistant in your browser or app.
@@ -133,7 +154,7 @@ Taps inside the chart select details and do not run the card's `tap_action`.
 5. Press **Save**. Sections apply to a one-region card; to see the details and
    statistics of several regions, add a card for each.
 
-<img src="docs/images/card-editor-0.18.0.png" alt="Card editor: regions, name, language, tap and hold actions, sections and the items of the Status section" width="400">
+<img src="docs/images/card-editor-0.19.0.png" alt="Card editor: regions, name, language, tap and hold actions, sections and the items of the Status section" width="400">
 
 For YAML-mode dashboards, add the resource manually:
 `/ukraine_alarm_pro/ukraine-alarm-pro-card.js`, type `module`.
