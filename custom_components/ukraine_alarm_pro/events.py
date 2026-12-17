@@ -27,6 +27,12 @@ def _before(stamp: str, other: str) -> bool:
 
 SCHEMA_VERSION = 1
 
+
+def _air_started(view: RegionView) -> datetime | None:
+    """The earliest declaration time among the region's AIR alerts."""
+    stamps = [declared_at(alert) for alert in view.alerts if alert.type == "AIR"]
+    return min((stamp for stamp in stamps if stamp is not None), default=None)
+
 EVENT_STARTED = "started"
 EVENT_CLEARED = "cleared"
 EVENT_LAUNCH = "launch"
@@ -84,14 +90,7 @@ class RegionState:
             ),
             coverage=view.coverage,
             declared_started_at=view.started.isoformat() if view.started else None,
-            air_started=min(
-                (
-                    stamp
-                    for alert in view.alerts
-                    if alert.type == "AIR" and (stamp := declared_at(alert)) is not None
-                ),
-                default=None,
-            ),
+            air_started=_air_started(view),
         )
 
     def as_dict(self) -> dict[str, Any]:

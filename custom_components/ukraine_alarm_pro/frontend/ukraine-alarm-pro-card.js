@@ -715,7 +715,8 @@ class UkraineAlarmProCard extends HTMLElement {
     const reasons = [];
     // "gaps" outranks a short journal; only_gaps === false says the gap was not the only doubt.
     const hidden = quality === "gaps" && result?.only_gaps === false;
-    if (quality === "incomplete" || hidden) reasons.push(`${t.incomplete}${since ? `: ${t.journalSince} ${dayMonth(since, this._hass)}` : ""}`);
+    const journalSince = since ? `: ${t.journalSince} ${dayMonth(since, this._hass)}` : "";
+    if (quality === "incomplete" || hidden) reasons.push(t.incomplete + journalSince);
     else if (quality && !["complete", "gaps"].includes(quality)) reasons.push(t.incomplete);
     const gap = result?.gap_seconds || 0;
     if (quality === "gaps") reasons.push(`${t.gaps}: ${gap < 60 ? `${Math.round(gap)} ${t.sec}` : span(t, gap)}`);
