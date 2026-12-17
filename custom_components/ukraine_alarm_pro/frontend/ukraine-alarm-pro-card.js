@@ -558,7 +558,8 @@ class UkraineAlarmProCard extends HTMLElement {
     const ids = want ? this._entities() : null;
     const rid = ids ? regionIdOf(hass, ids.alert) : null;
     const sub = this._mapSub;
-    const failedLongAgo = sub?.failedAt && this._map?.error !== "restart" && Date.now() - sub.failedAt > STATS_RETRY;
+    // "restart" retries too: after Home Assistant restarts the page keeps its connection.
+    const failedLongAgo = sub?.failedAt && Date.now() - sub.failedAt > STATS_RETRY;
     if (sub && (!want || sub.owner !== hass.connection || sub.rid !== rid || failedLongAgo)) this._dropMap();
     if (!want || this._mapSub) return;
     const next = { owner: hass.connection, rid };
@@ -1274,10 +1275,13 @@ class UkraineAlarmProCard extends HTMLElement {
     const legend = MAP_LEVELS.filter((level) => level !== "alert" || count(level))
       .map((level) => `<span><i class="${level}"></i>${esc(t.mapLegend[level])} <b>${count(level)}</b></span>`).join("")
       + (tiles.some((tile) => String(tile.id) === String(map.own)) ? `<span><i class="own"></i>${esc(t.mapOwn)}</span>` : "");
-    const summary = active
-      ? `${esc(t.mapIn)} <b>${active} ${esc(t.mapOf)} ${tiles.length}</b> ${esc(t.mapRegions)}`
-      : esc(t.mapQuiet);
-    return `<div class="sec map${view.stale ? " stale" : ""}"><div class="summary"><b>${esc(t.mapTitle)}</b><span>${summary}</span></div>`
+    // Blank tiles before the first map, or tiles from stale data, never read as "no alerts".
+    const unsure = map.available === false || view.stale || view.noData;
+    let summary = esc(t.mapQuiet);
+    if (map.available === false) summary = esc(t.noData);
+    else if (view.stale || view.noData) summary = esc(t.stale);
+    else if (active) summary = `${esc(t.mapIn)} <b>${active} ${esc(t.mapOf)} ${tiles.length}</b> ${esc(t.mapRegions)}`;
+    return `<div class="sec map${unsure ? " stale" : ""}"><div class="summary"><b>${esc(t.mapTitle)}</b><span>${summary}</span></div>`
       + `<div class="tiles">${cells}<div class="legend">${legend}</div></div></div>`;
   }
 

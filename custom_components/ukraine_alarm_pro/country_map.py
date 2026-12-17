@@ -104,16 +104,19 @@ async def _websocket_map(
         connection.send_error(msg["id"], "region_tree_unavailable", "The region tree is unavailable")
         return
     own = _tile_of(tree, msg["region_id"]) if "region_id" in msg else None
-    sent: list[dict[str, str]] | None = None
+    sent: dict[str, Any] | None = None
 
     @callback
     def push() -> None:
         nonlocal sent
-        tiles = country_tiles(_snapshot(hass), tree)
-        if tiles == sent:
+        snap = _snapshot(hass)
+        # Without a map since the start the tiles are blank, not quiet: the
+        # card must not read them as "no alerts".
+        payload = {"tiles": country_tiles(snap, tree), "available": snap is not None}
+        if payload == sent:
             return
-        sent = tiles
-        connection.send_message(websocket_api.event_message(msg["id"], {"tiles": tiles, "own": own}))
+        sent = payload
+        connection.send_message(websocket_api.event_message(msg["id"], {**payload, "own": own}))
 
     connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_MAP, push)
     connection.send_result(msg["id"])

@@ -74,7 +74,7 @@ def test_the_highest_air_level_wins_and_an_oblast_wide_alert_covers_it_all():
     assert tiles["14"] == ("red", "whole")
 
 
-def test_no_map_yet_is_all_quiet():
+def test_no_map_yet_gives_blank_tiles():
     assert set(_by_id(country_tiles(None, FLAT)).values()) == {("none", "none")}
 
 
@@ -101,11 +101,14 @@ async def test_subscription_pushes_only_changed_maps(
     assert result["success"], result
     first = (await client.receive_json())["event"]
     assert first["own"] == "14"
+    # No map since the start yet: blank tiles, but never a claim of quiet.
+    assert first["available"] is False
     assert set(_by_id(first["tiles"]).values()) == {("none", "none")}
 
     push(_snap(("14", "AIR", "Red")))
     await hass.async_block_till_done()
     changed = (await client.receive_json())["event"]
+    assert changed["available"] is True
     assert _by_id(changed["tiles"])["14"] == ("red", "whole")
 
     # The same map again, or a health tick, sends nothing.
@@ -161,3 +164,17 @@ async def test_no_region_tree_is_an_error_not_an_empty_map(
         result = await client.receive_json()
     assert not result["success"]
     assert result["error"]["code"] == "region_tree_unavailable"
+
+
+async def test_a_first_quiet_map_is_news_after_no_map(
+    hass, enable_custom_integrations, hass_ws_client, hass_storage,
+):
+    _, push, client = await _subscribe(hass, hass_ws_client, hass_storage)
+    assert (await client.receive_json())["success"]
+    assert (await client.receive_json())["event"]["available"] is False
+    # The same blank tiles, now backed by a real all-quiet map.
+    push(_snap())
+    await hass.async_block_till_done()
+    event = (await client.receive_json())["event"]
+    assert event["available"] is True
+    assert set(_by_id(event["tiles"]).values()) == {("none", "none")}

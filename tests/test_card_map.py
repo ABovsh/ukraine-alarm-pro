@@ -11,7 +11,7 @@ connection.subscribeMessage = (cb, msg) => {
   subs.push({cb, msg});
   return window.subscribeFails ? Promise.reject(window.subscribeFails) : Promise.resolve(() => { unsubs += 1; });
 };
-window.pushMap = (tiles, own = "14") => subs.at(-1).cb({tiles, own});
+window.pushMap = (tiles, own = "14", available = true) => subs.at(-1).cb({tiles, own, available});
 undefined;
 """
 TILES = """[
@@ -109,3 +109,44 @@ async def test_editor_offers_the_map_section(page):
       ed.setConfig({ entity: 'binary_sensor.uap_31_alert' }); document.body.appendChild(ed);""")
     rows = await page.evaluate("[...ed.querySelectorAll('[data-toggle]')].map((el) => [el.dataset.toggle, el.checked])")
     assert ["map", False] in rows
+
+
+QUIET = """[{id: "14", name: "Київська область", level: "none", coverage: "none"}]"""
+
+
+async def test_no_map_since_the_start_is_not_a_quiet_country(page):
+    await _map_card(page, "{ sections: ['map'], language: 'uk' }")
+    await page.evaluate(f"pushMap({QUIET}, '14', false)")
+    text = await page.evaluate("c.shadowRoot.querySelector('.sec.map').textContent")
+    assert "Тривог немає" not in text
+    assert "Даних ще немає" in text
+
+
+async def test_stale_or_missing_data_never_says_no_alerts(page):
+    await _map_card(page, "{ sections: ['map'], language: 'uk' }")
+    await page.evaluate(f"pushMap({QUIET})")
+    await page.evaluate("""hass.states['binary_sensor.uap_data_stale'] = {...hass.states['binary_sensor.uap_data_stale'],
+      state: 'on', last_updated: 'b'}; c.hass = {...hass}""")
+    text = await page.evaluate("c.shadowRoot.querySelector('.sec.map').textContent")
+    assert "Тривог немає" not in text
+    assert "Немає свіжих даних" in text
+    await page.evaluate("""hass.states['binary_sensor.uap_data_stale'] = {...hass.states['binary_sensor.uap_data_stale'],
+      state: 'off', last_updated: 'c'};
+      hass.states['binary_sensor.uap_31_alert'] = {...hass.states['binary_sensor.uap_31_alert'],
+      state: 'unavailable', last_updated: 'c'}; c.hass = {...hass}""")
+    assert await page.evaluate("c.shadowRoot.querySelector('.sec.map').classList.contains('stale')")
+    text = await page.evaluate("c.shadowRoot.querySelector('.sec.map').textContent")
+    assert "Тривог немає" not in text
+
+
+async def test_the_restart_note_retries_once_home_assistant_is_back(page):
+    await page.evaluate("window.subscribeFails = {code: 'unknown_command', message: 'Unknown command.'}")
+    await _map_card(page)
+    # Home Assistant restarts with the new integration; the page is not reloaded.
+    await page.evaluate("window.subscribeFails = null")
+    await page.clock.run_for(130000)
+    await page.evaluate("hass = {...hass}; c.hass = hass")
+    await page.clock.run_for(50)
+    assert await page.evaluate("subs.length") == 2
+    await page.evaluate(f"pushMap({TILES})")
+    assert await page.evaluate("c.shadowRoot.querySelectorAll('.sec.map .tile').length") == 4
