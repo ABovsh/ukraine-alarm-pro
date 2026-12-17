@@ -90,9 +90,11 @@ async def test_an_alert_shows_how_long_it_usually_lasts(page):
     await page.clock.run_for(200)
     await page.wait_for_function("c.shadowRoot.querySelector('.typ')")
     text = await page.evaluate("c.shadowRoot.querySelector('.typ').textContent")
-    assert "Usually ~33 min" in text
-    assert "one in four over 1 h 10 min" in text
-    assert "90 days" in text
+    assert text.strip() == "Usually ~33 min"
+    # The spread and the sample size moved into the tooltip to keep the card short.
+    tip = await page.evaluate("c.shadowRoot.querySelector('.typ').title")
+    assert "one in four over 1 h 10 min" in tip
+    assert "90 days" in tip
     bar = await page.evaluate("c.shadowRoot.querySelector('.typbar i').style.width")
     assert 0 < float(bar.rstrip("%")) < 100
     assert await page.evaluate("calls.map((call) => call.service)") == ["get_summary"]

@@ -92,7 +92,9 @@ def test_full_layout_shows_two_statistics_rows_and_clock_marks():
     assert "7 днів" in full
     # Rolling 24 h strip labelled with real Kyiv clock hours, ending at "now".
     assert "зараз" in full
-    assert "18:00" in full or "12:00" in full
+    # Bare hours ("12", not "12:00") keep the axis readable on a phone.
+    assert '">18</span>' in full or '">12</span>' in full
+    assert ":00</span>" not in full
 
 
 def _render_one(name: str) -> str:

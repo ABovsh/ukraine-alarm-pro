@@ -692,7 +692,7 @@ class UkraineAlarmProCard extends HTMLElement {
     const ticks = marks.map((mark) => `<span class="tick" style="left:${mark.left.toFixed(2)}%"></span>`).join("");
     const labels = marks
       .filter((mark) => mark.left > 7 && mark.left < 86)
-      .map((mark) => `<span style="left:${mark.left.toFixed(2)}%">${String(mark.hour).padStart(2, "0")}:00</span>`)
+      .map((mark) => `<span style="left:${mark.left.toFixed(2)}%">${String(mark.hour).padStart(2, "0")}</span>`)
       .join("");
     const axis = selectedTitle ? esc(selectedTitle) : `${labels}<span class="end">${esc(t.now)}</span>`;
     return `<div class="strip${incomplete ? " incomplete" : ""}">${ticks}${segments}</div>
@@ -1201,21 +1201,23 @@ class UkraineAlarmProCard extends HTMLElement {
     const elapsed = Math.max((Date.now() - since.getTime()) / 1000, 0);
     const scale = Math.max(upper * 1.25, elapsed);
     const at = (seconds) => `${((seconds / scale) * 100).toFixed(1)}%`;
-    return `<div class="typ" title="${esc(alerts(t, typical.count))}"><div class="typbar"><i style="width:${at(elapsed)}"></i>`
+    const tip = `${t.usually} ~${span(t, median)}, ${t.oneInFour} ${span(t, upper)} · ${typical.days} ${t.days}`;
+    return `<div class="typ" title="${esc(tip)}"><div class="typbar"><i style="width:${at(elapsed)}"></i>`
       + `<b style="left:${at(median)}"></b><b style="left:${at(upper)}"></b></div>`
-      + `<div class="typtxt"><span>${esc(t.usually)} ~${esc(span(t, median))}, ${esc(t.oneInFour)} ${esc(span(t, upper))}</span>`
-      + `<span>${esc(typical.days)} ${esc(t.days)}</span></div></div>`;
+      + `<span>${esc(t.usually)} ~${esc(span(t, median))}</span></div>`;
   }
 
   _headHtml(t, view) {
     // Without the level chip the level still shows, next to the region name.
     const inline = this._shows("details", "level") ? "" : levelSuffix(t, view);
     const meta = this._shows("status", "updated") ? this._meta(t, view) : "";
+    const name = !this._config.name && String(view.name).endsWith(" область")
+      ? `${esc(shortName(view.name))}<span class="oblast"> область</span>` : esc(view.name);
     return `<div class="sec head">
           <div class="badge"><span class="pulse"></span><ha-icon icon="${STATUS_ICONS[view.status]}"></ha-icon></div>
           <div class="titles">
-            <div class="region">${esc(view.name)}${inline}${meta}</div>
             <div class="status">${esc(view.title)}</div>
+            <div class="region"><span class="place">${name}</span>${inline}${meta}</div>
           </div>
           ${this._shows("status", "timer") ? this._timerHtml(t, view) : ""}
         </div>`;
@@ -1297,6 +1299,7 @@ function titleOf(t, { noData, active, stale, types }) {
 const OFFICIAL_HROMADA = " територіальна громада";
 const shortName = (name) => {
   const text = String(name);
+  if (text.endsWith(" область")) return text.slice(0, -" область".length);
   return text.endsWith(OFFICIAL_HROMADA) ? `${text.slice(0, -OFFICIAL_HROMADA.length)} громада` : text;
 };
 
@@ -1307,56 +1310,81 @@ function levelSuffix(t, view) {
 }
 
 const STYLE = `<style>
-  :host { --uap-red: #e5393b; --uap-yellow: #f2a900; --uap-green: #2e9d57; --uap-gray: #8a8f98; }
-  ha-card { display: block; position: relative; overflow: hidden; padding: 12px 14px; cursor: pointer; --accent: var(--uap-green);
-    container-type: inline-size; }
-  ha-card.red, ha-card.alert { --accent: var(--uap-red); }
-  ha-card.yellow { --accent: var(--uap-yellow); }
-  ha-card.stale, ha-card.nodata { --accent: var(--uap-gray); }
-  /* An active alert tints the whole card; a quiet one stays neutral. */
-  ha-card.red, ha-card.alert, ha-card.yellow {
-    background: color-mix(in srgb, var(--accent) 10%, var(--ha-card-background, var(--card-background-color, #fff))); }
+  :host {
+    --uap-red: #eb454d; --uap-yellow: #efaa19; --uap-green: #29a270; --uap-gray: #8a8f98;
+    --uap-muted: color-mix(in srgb, var(--secondary-text-color) 78%, var(--primary-text-color));
+    --uap-line: color-mix(in srgb, var(--primary-text-color) 10%, transparent);
+    --uap-danger: color-mix(in srgb, var(--uap-red) 62%, var(--primary-text-color));
+    --uap-warning: color-mix(in srgb, var(--uap-yellow) 52%, var(--primary-text-color));
+  }
+  /* Theme text tracks the HA dashboard even when the OS theme differs. */
+  @supports (color: oklch(from white l c h)) {
+    :host {
+      --uap-danger: oklch(from var(--primary-text-color) calc(.37 + .46 * l) .17 22);
+      --uap-warning: oklch(from var(--primary-text-color) calc(.30 + .58 * l) .15 74);
+    }
+  }
+  ha-card { display: block; position: relative; overflow: hidden; padding: 12px min(3.25%, 14px); cursor: pointer;
+    --accent: var(--uap-green); --ink: var(--primary-text-color); container-type: inline-size;
+    --surface: var(--ha-card-background, var(--card-background-color, #fff)); line-height: 1.3; }
+  ha-card.red, ha-card.alert, .lrow.red, .lrow.alert { --accent: var(--uap-red); --ink: var(--uap-danger); }
+  ha-card.yellow, .lrow.yellow { --accent: var(--uap-yellow); --ink: var(--uap-warning); }
+  ha-card.stale, ha-card.nodata, .lrow.stale, .lrow.nodata { --accent: var(--uap-gray); }
+  ha-card:is(.red, .alert, .yellow) {
+    background: linear-gradient(165deg, color-mix(in srgb, var(--accent) 12%, transparent), transparent 145px), var(--surface); }
+  ha-card.compact:is(.red, .alert, .yellow, .quiet) {
+    background: linear-gradient(105deg, color-mix(in srgb, var(--accent) 16%, transparent),
+      color-mix(in srgb, var(--accent) 4%, transparent)), var(--surface);
+    border-color: color-mix(in srgb, var(--accent) 32%, var(--surface)); }
   ha-card:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
-  .head { display: flex; align-items: center; gap: 12px; }
-  .badge { position: relative; flex: none; width: 38px; height: 38px; border-radius: 11px;
-    display: grid; place-items: center; color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
-  ha-card.red .badge, ha-card.alert .badge, ha-card.yellow .badge { color: #fff; background: var(--accent); }
+  .head { display: flex; align-items: center; gap: 10px; }
+  .badge { position: relative; flex: none; width: 38px; height: 38px; border-radius: 12px;
+    display: grid; place-items: center; color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); }
+  ha-card:is(.red, .alert, .yellow) .badge { color: #fff; background: var(--accent); }
+  ha-card.yellow .badge { color: #432a00; }
   .badge ha-icon { --mdc-icon-size: 22px; display: flex; }
   .pulse { display: none; position: absolute; inset: 0; border-radius: inherit; }
   ha-card.red .pulse, ha-card.alert .pulse, ha-card.yellow .pulse { display: block; animation: pulse 1.8s ease-out infinite; }
   @keyframes pulse { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
     to { box-shadow: 0 0 0 9px transparent; } }
   .titles { min-width: 0; flex: 1; }
-  .region { font-size: 12.5px; line-height: 1.3; color: var(--secondary-text-color);
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .meta.bad { color: var(--uap-red); }
-  .status { font-size: 16px; font-weight: 600; line-height: 1.25; color: var(--primary-text-color);
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  ha-card.red .status, ha-card.alert .status { color: var(--uap-red); }
-  ha-card.yellow .status { color: color-mix(in srgb, var(--uap-yellow) 70%, var(--primary-text-color)); }
-  ha-card.stale .status, ha-card.nodata .status { color: var(--secondary-text-color); }
-  .timer { flex: none; text-align: right; }
-  .timer .big { font-size: 16px; font-weight: 600; line-height: 1.25; white-space: nowrap;
-    font-variant-numeric: tabular-nums; color: var(--primary-text-color); }
-  .timer .small { font-size: 12px; line-height: 1.3; white-space: nowrap; color: var(--secondary-text-color); }
-  .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: currentColor; }
-  .lvl { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; font-weight: 600; }
-  .lvl .dot { width: 7px; height: 7px; }
-  .lvl.red { color: var(--uap-red); }
-  .lvl.yellow { color: color-mix(in srgb, var(--uap-yellow) 75%, var(--primary-text-color)); }
+  .region { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 6px; font-size: 12px; color: var(--uap-muted); }
+  .place { font-weight: 500; overflow-wrap: anywhere; color: var(--primary-text-color); }
+  .meta { white-space: nowrap; }
+  .meta.bad { color: var(--uap-danger); }
+  .status { font-size: 17px; font-weight: 700; line-height: 23px; letter-spacing: -.02em;
+    color: var(--primary-text-color); overflow-wrap: anywhere; }
+  ha-card.stale .status, ha-card.nodata .status { color: var(--uap-muted); }
+  .timer { flex: none; text-align: right; font-variant-numeric: tabular-nums; }
+  .timer .big { font-size: 21px; font-weight: 700; line-height: 23px; white-space: nowrap;
+    letter-spacing: -.025em; color: var(--ink); }
+  .timer.quiet .big { font-size: 17px; font-weight: 600; }
+  .timer .small { font-size: 12px; white-space: nowrap; color: var(--uap-muted); }
+  .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; display: inline-block; background: currentColor; }
+  .lvl { display: inline-flex; align-items: center; gap: 4px; font-weight: 500; color: var(--ink); }
+  .lvl .dot { width: 5px; height: 5px; background: var(--accent); }
+  @container (max-width: 340px) {
+    .head { gap: 7px; }
+    .head .badge { width: 32px; height: 32px; border-radius: 10px; }
+    .status { font-size: 15px; line-height: 21px; }
+    .timer .big { font-size: 18px; line-height: 21px; }
+    .timer.quiet .big { font-size: 15px; }
+    .timer .small, .region { font-size: 11px; }
+    .region { column-gap: 4px; }
+    .region .oblast { display: none; }
+  }
   .sec + .sec, .foot + .sec, .sec + .foot { margin-top: 10px; }
   .stats[role="status"] { font-size: 12px; color: var(--secondary-text-color); }
-  .sec.timeline + .sec.stats { margin-top: 6px; }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 3px 8px; border-radius: 6px;
-    font-size: 12px; line-height: 1.35; color: var(--primary-text-color);
-    background: color-mix(in srgb, var(--primary-text-color) 7%, transparent); }
-  .chip ha-icon { --mdc-icon-size: 15px; display: flex; color: var(--secondary-text-color); }
+  .sec.timeline + .sec.stats { margin-top: 8px; }
+  .chips, .country { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+  .chip, .ct { box-sizing: border-box; display: inline-flex; align-items: center; gap: 5px; max-width: 100%;
+    padding: 4px 8px; border-radius: 7px; font-size: 12px; line-height: 16px; color: var(--primary-text-color); }
+  .chip { background: color-mix(in srgb, var(--primary-text-color) 6%, transparent); }
+  .chip ha-icon, .ct ha-icon { --mdc-icon-size: 15px; display: flex; flex: none; color: var(--uap-muted); }
   .chip.level.red .dot { background: var(--uap-red); }
   .chip.level.yellow .dot { background: var(--uap-yellow); }
   .chip.level.unrecognized .dot { background: var(--uap-gray); }
   .coverage { min-width: 0; cursor: pointer; }
-  .coverage ha-icon { flex: none; }
   .coverage > span { white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
   .coverage[aria-expanded="true"] { flex: 1 1 6rem; }
   .coverage:focus-visible, [data-chart]:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
@@ -1364,9 +1392,9 @@ const STYLE = `<style>
   .chips + .reasons { margin-top: 6px; }
   .reasons { font-size: 12.5px; color: var(--secondary-text-color);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .foot { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--uap-red); }
-  .strip { position: relative; height: 8px; border-radius: 4px; overflow: hidden;
-    background: color-mix(in srgb, var(--uap-green) 22%, transparent); }
+  .foot { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--uap-danger); }
+  .strip { position: relative; height: 9px; border-radius: 3px; overflow: hidden;
+    background: var(--uap-line); }
   .strip.incomplete { background: repeating-linear-gradient(45deg, rgba(127,127,127,.14) 0 3px, transparent 3px 7px); }
   .tick { position: absolute; top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--primary-text-color) 18%, transparent); }
   .seg { position: absolute; top: 0; bottom: 0; border-radius: 2px; background: var(--uap-red); }
@@ -1376,101 +1404,109 @@ const STYLE = `<style>
   .seg.live { animation: live 1.8s ease-in-out infinite; }
   @keyframes live { 50% { opacity: .55; } }
   .axis { position: relative; height: 13px; margin-top: 3px; font-size: 10.5px; line-height: 13px;
-    color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+    color: var(--uap-muted); font-variant-numeric: tabular-nums; }
   .axis span { position: absolute; top: 0; transform: translateX(-50%); }
   .axis .end { right: 0; transform: none; }
   /* A line per period; a narrow card gets smaller type and tighter columns, not another layout. */
-  .tbl { display: grid; justify-content: space-between; column-gap: 6px; align-items: center; font-variant-numeric: tabular-nums; font-size: 11px; }
-  .tbl .hd { padding-bottom: 3px; font-size: 10.5px; color: var(--secondary-text-color); white-space: nowrap; }
-  .tbl .c { padding: 5px 0; white-space: nowrap; border-top: 1px solid color-mix(in srgb, var(--primary-text-color) 8%, transparent); }
+  .tbl { display: grid; justify-content: space-between; column-gap: 5px; align-items: baseline;
+    font-variant-numeric: tabular-nums; font-size: 11.5px; color: var(--primary-text-color); overflow-x: auto; }
+  .tbl .hd { padding-bottom: 4px; font-size: 11px; color: var(--uap-muted); white-space: nowrap; }
+  .tbl .c { padding: 4px 0 5px; white-space: nowrap; }
   .tbl .n { text-align: right; }
-  .tbl .dim { color: var(--secondary-text-color); }
-  .tbl .p { position: relative; font-size: 13.5px; font-weight: 600; color: var(--primary-text-color); }
-  .tbl .p i { position: absolute; left: 0; bottom: 3px; height: 3px; border-radius: 2px; background: var(--primary-color); }
-  .tbl .l { color: var(--primary-text-color); font-size: 11.5px; }
-  .lamp { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; vertical-align: middle; position: relative; top: -1px; }
-  .lamp.ok { background: var(--uap-green); }
+  .tbl .p { position: relative; font-size: 13px; font-weight: 600; }
+  .tbl .p i, .tbl .p:has(i)::before { position: absolute; left: 0; bottom: 1px; height: 3px; border-radius: 2px; }
+  .tbl .p i { background: var(--primary-color); }
+  .tbl .p:has(i)::before { content: ""; width: 90%; background: var(--uap-line); }
+  .tbl .l { font-weight: 500; }
+  .lamp { display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; vertical-align: middle; }
+  .lamp.ok { background: var(--uap-green); opacity: .68; }
   .lamp.warn { background: var(--uap-yellow); }
-  @container (max-width: 319px) {
-    .tbl { column-gap: 4px; font-size: 10px; }
+  @container (max-width: 355px) {
+    .tbl { column-gap: 4px; font-size: 10.5px; letter-spacing: -.02em; }
     .tbl .hd { font-size: 9.5px; }
-    .tbl .p { font-size: 12.5px; }
-    .tbl .l { font-size: 10.5px; }
+    .tbl .p { font-size: 11.5px; }
+    .tbl .c.n { font-size: 10px; word-spacing: -1px; }
+    .lamp { margin-right: 3px; }
+    .chip, .ct { font-size: 11px; gap: 4px; padding: 3px 6px; }
+    .chips, .country { gap: 4px; }
+    .chip { padding-inline: 5px; letter-spacing: -.015em; }
   }
-  @container (max-width: 270px) { .tbl { overflow-x: auto; justify-content: start; } }
-  ha-card.compact { padding: 10px 12px; }
-  ha-card.compact .badge { width: 34px; height: 34px; border-radius: 10px; }
-  ha-card.compact .badge ha-icon { --mdc-icon-size: 20px; }
+  ha-card.compact { padding: 11px 12px; }
   @media (prefers-reduced-motion: reduce) { .pulse, .seg.live { animation: none !important; } }
   /* The timer keeps the right-hand column; only a very narrow card (a half-width
      tile on a phone) moves it under the title instead of colliding with it. */
   @container (max-width: 280px) {
     .head { flex-wrap: wrap; row-gap: 2px; }
     .timer { order: 3; flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px;
-      text-align: left; padding-left: 50px; }
-    ha-card.compact .timer { padding-left: 46px; }
+      text-align: left; padding-left: 39px; }
     .timer .small { white-space: normal; }
   }
   .empty { padding: 8px; color: var(--secondary-text-color); }
   /* The month chart: a bar per day, the height is the hours under alert out of 24. */
-  .mchart { margin-top: 10px; }
-  .mtitle { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: 11.5px; color: var(--primary-text-color); }
-  .mtitle span:first-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .mtitle .mhint { color: var(--secondary-text-color); white-space: nowrap; }
-  .mbars { position: relative; height: 64px; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; align-items: end;
+  .tbl + .mchart { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--uap-line); }
+  .mtitle { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; margin-bottom: 4px;
+    font-size: 12px; font-weight: 600; color: var(--primary-text-color); }
+  .mtitle .mhint { margin-left: auto; font-size: 11px; font-weight: 400; color: var(--uap-muted); }
+  @container (max-width: 340px) {
+    .mtitle { font-size: 10.5px; letter-spacing: -.02em; font-weight: 500; }
+    .mtitle .mhint { font-size: 10.5px; }
+  }
+  .mbars { position: relative; height: 48px; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; align-items: end;
     border-bottom: 1px solid color-mix(in srgb, var(--primary-text-color) 15%, transparent); }
   .mgrid { position: absolute; left: 0; right: 0; bottom: 50%; border-top: 1px dashed color-mix(in srgb, var(--primary-text-color) 15%, transparent); }
   .bar { height: 100%; display: flex; align-items: flex-end; }
-  .bar i { display: block; width: 100%; border-radius: 2px 2px 0 0; background: color-mix(in srgb, var(--primary-color) 70%, transparent); }
+  .bar i { display: block; width: 100%; border-radius: 2px 2px 0 0; background: color-mix(in srgb, var(--primary-color) 62%, transparent); }
   .bar.top i { background: var(--primary-color); }
   .bar.gaps, .bar.before_start {
-    background: repeating-linear-gradient(135deg, transparent 0 2px, color-mix(in srgb, var(--primary-text-color) 24%, transparent) 2px 3px);
+    background: repeating-linear-gradient(135deg, transparent 0 2px, color-mix(in srgb, var(--primary-text-color) 11%, transparent) 2px 3px);
   }
   .bar.selected, .seg.selected { outline: 1px solid var(--primary-color); outline-offset: -1px; }
   .bar.selected { background-color: color-mix(in srgb, var(--primary-color) 20%, transparent); }
   .seg.selected { outline-color: var(--primary-text-color); }
-  .country .scope { align-self: center; color: var(--secondary-text-color); font-size: 11px; white-space: nowrap; }
-  /* Country-wide threats: the MiG-31K, ballistics, aviation, missile carriers. */
-  .country { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 9px; }
-  .ct { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 4px 8px; border-radius: 6px; font-size: 12px;
-    font-weight: 600; line-height: 1.3; color: var(--primary-text-color); --c: var(--uap-yellow);
-    background: color-mix(in srgb, var(--c) 18%, transparent); cursor: pointer; }
-  .ct.launch, .ct.ballistics { --c: var(--uap-red); background: color-mix(in srgb, var(--c) 28%, transparent); }
-  .ct ha-icon { --mdc-icon-size: 15px; display: flex; flex: none; color: var(--c); }
+  .country { margin-bottom: 10px; }
+  .country .scope { font-size: 11px; color: var(--uap-muted); white-space: nowrap; margin-right: 2px; }
+  .ct { font-weight: 500; color: var(--uap-warning); --c: var(--uap-yellow); cursor: pointer;
+    background: color-mix(in srgb, var(--c) 12%, transparent); }
+  .ct.launch, .ct.ballistics { --c: var(--uap-red); color: var(--uap-danger); }
+  .ct ha-icon { color: inherit; }
   .ct:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
   ha-card.list .country { margin: 6px 0 2px; }
   /* How long an alert here usually lasts. */
-  .typ { margin-top: 9px; }
-  .typ + .sec, .typ + .foot { margin-top: 10px; }
-  .typbar { position: relative; height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--primary-text-color) 10%, transparent); }
-  .typbar i { position: absolute; left: 0; top: 0; bottom: 0; max-width: 100%; border-radius: 3px; background: var(--accent); }
-  .typbar b { position: absolute; top: -3px; width: 2px; height: 11px; margin-left: -1px; border-radius: 1px;
-    background: var(--primary-text-color); opacity: .5; }
-  .typtxt { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; font-size: 11.5px; color: var(--secondary-text-color); }
-  .typtxt span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .typtxt span:last-child { flex: none; }
+  .typ { display: flex; align-items: center; gap: 9px; margin-top: 6px; font-size: 11px;
+    color: var(--uap-muted); font-variant-numeric: tabular-nums; }
+  .typ + .sec, .typ + .foot { margin-top: 8px; }
+  .typbar { flex: 1; position: relative; height: 4px; border-radius: 3px; background: var(--uap-line); }
+  .typbar i { position: absolute; inset: 0 auto 0 0; max-width: 100%; border-radius: 3px; background: var(--accent); }
+  .typbar b { position: absolute; top: -2px; width: 2px; height: 8px; margin-left: -1px; border-radius: 1px;
+    background: var(--uap-muted); }
+  .typbar b + b { opacity: .6; }
   /* Several regions: a line each. */
   ha-card.list { padding: 6px 14px; }
   .lhead { padding: 6px 0 2px; font-size: 14px; font-weight: 600; color: var(--primary-text-color); }
   ha-card.list .foot { padding: 6px 0 0; }
   .lrow { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 8px 0; cursor: pointer;
     --accent: var(--uap-green); }
-  .lrow + .lrow { border-top: 1px solid color-mix(in srgb, var(--primary-text-color) 8%, transparent); }
-  .lrow.red, .lrow.alert { --accent: var(--uap-red); }
-  .lrow.yellow { --accent: var(--uap-yellow); }
-  .lrow.stale, .lrow.nodata { --accent: var(--uap-gray); }
+  .lrow + .lrow { border-top: 1px solid var(--uap-line); }
   .lrow:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; border-radius: 6px; }
-  .ldot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
-  .lrow.red .ldot, .lrow.alert .ldot, .lrow.yellow .ldot { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent); }
-  .lname { min-width: 0; font-size: 14px; font-weight: 600; color: var(--primary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .lsub { font-size: 11.5px; font-weight: 400; line-height: 1.3; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .lv { font-weight: 600; }
-  .lv.red { color: var(--uap-red); }
-  .lv.yellow { color: color-mix(in srgb, var(--uap-yellow) 75%, var(--primary-text-color)); }
-  .ltime, .lpct { text-align: right; font-size: 14px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--primary-text-color); }
-  .lrow.quiet .ltime { font-weight: 500; color: var(--secondary-text-color); }
-  .lpct { font-size: 13px; min-width: 52px; }
-  @container (max-width: 300px) { .lrow { grid-template-columns: 10px minmax(0, 1fr) auto; } .lpct { display: none; } }
+  .ldot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
+  .lrow:is(.red, .alert, .yellow) .ldot { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
+  .lname, .ltime, .lpct { font-size: 14px; font-weight: 600; line-height: 19px; white-space: nowrap;
+    color: var(--primary-text-color); }
+  .lname, .lsub { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .lsub { font-size: 11.5px; font-weight: 400; line-height: 15px; color: var(--uap-muted); }
+  .lv { font-weight: 500; color: var(--ink); }
+  .ltime, .lpct { text-align: right; font-variant-numeric: tabular-nums; }
+  .ltime { color: var(--ink); }
+  .lrow.quiet .ltime { font-weight: 500; color: var(--uap-muted); }
+  .lrow.quiet .lname { font-weight: 500; }
+  .lpct { font-size: 13px; min-width: 58px; }
+  @container (max-width: 320px) {
+    .lrow { gap: 7px; }
+    .lname, .ltime { font-size: 13px; }
+    .lpct { min-width: 48px; font-size: 12px; }
+    .lsub { font-size: 11px; }
+  }
+  @container (max-width: 280px) { .lrow { grid-template-columns: 10px minmax(0, 1fr) auto; } .lpct { display: none; } }
 </style>`;
 
 // Editor words, in Home Assistant's language; the card's own `language` is a setting in it.
