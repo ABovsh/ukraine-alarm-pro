@@ -43,7 +43,7 @@ def test_s2_02_a_missing_launch_flag_says_nothing_about_the_mig():
     assert parse_mig({"migAlerts": alerts, "mapNotifications": notes}) is None
     assert parse_mig({"migAlerts": alerts, "mapNotifications": {**notes, "migRockets": "yes"}}) is None
     # No MiG at all needs no launch flag.
-    assert parse_mig({"migAlerts": [], "mapNotifications": {}}) == MigState()
+    assert parse_mig({"migAlerts": [], "mapNotifications": {"hasMig": False}}) == MigState()
 
 
 def _hub_events(steps):

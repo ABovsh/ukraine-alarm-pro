@@ -130,8 +130,14 @@ def parse_mig(raw: Any) -> MigState | None:
         return None
     notes = raw.get("mapNotifications")
     notes = notes if isinstance(notes, dict) else {}
-    if not alerts and notes.get("hasMig") is not True:
-        return MigState()
+    if not alerts:
+        has_mig = notes.get("hasMig")
+        if not isinstance(has_mig, bool):
+            # No flag is no evidence: reading it as "no MiG" ended an ongoing
+            # flight and announced it again on the next complete frame.
+            return None
+        if not has_mig:
+            return MigState()
     rockets = notes.get("migRockets")
     if not isinstance(rockets, bool):
         # A flight without its launch flag is no evidence either way: reading
@@ -328,10 +334,13 @@ def parse_alert_payload(raw: dict[str, Any] | list[dict[str, Any]]) -> Snapshot:
         name = region.get("regionName")
         if isinstance(name, str) and name:
             names[region_id] = name
-        regions[region_id] = [
+        # A region listed twice keeps the alerts of both records: a later
+        # empty duplicate must never erase a declared alert. Identical
+        # declarations collapse when the region's alerts are read.
+        regions.setdefault(region_id, []).extend(
             _parse_alert(alert, region_id, where=f"{where} alert {i}")
             for i, alert in enumerate(active)
-        ]
+        )
     return Snapshot(
         regions=regions, names=names, mig=parse_mig(raw), country=parse_country(raw)
     )

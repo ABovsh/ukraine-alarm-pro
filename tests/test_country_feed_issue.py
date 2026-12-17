@@ -119,7 +119,7 @@ async def test_silent_socket_with_successful_regional_checks_expires_country_sta
         for entity_id in ("sensor.uap_ballistics", "sensor.uap_mig_status"):
             assert hass.states.get(entity_id).state == "unknown"
         # Each field recovers only when the source confirms it.
-        push(parse_alert_payload({"alerts": [], "migAlerts": []}))
+        push(parse_alert_payload({"alerts": [], "migAlerts": [], "mapNotifications": {"hasMig": False}}))
         assert hass.states.get("sensor.uap_mig_status").state == "none"
         assert hass.states.get("sensor.uap_ballistics").state == "unknown"
         assert _issue(hass, ISSUE_COUNTRY_FEED_UNAVAILABLE) is not None
