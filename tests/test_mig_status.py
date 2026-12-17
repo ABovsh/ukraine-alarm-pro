@@ -59,9 +59,13 @@ def test_parse_says_unknown_instead_of_none_for_missing_or_damaged_data():
     assert parse_mig([]) is None
     assert parse_mig({"alerts": []}) is None
     assert parse_mig({"alerts": [], "migAlerts": "x"}) is None
-    assert parse_mig({"alerts": [], "migAlerts": [TAKEOFF], "mapNotifications": None}).status == "takeoff"
-    assert parse_mig({"alerts": [], "migAlerts": ["x", 3]}).status == "takeoff"
-    assert parse_mig({"alerts": [], "migAlerts": ["x", 3]}).airfield == "unknown"
+    # A flight without its launch flag says nothing: not "none", and not a
+    # take-off either, which re-announced an ongoing launch on the next frame.
+    assert parse_mig({"alerts": [], "migAlerts": [TAKEOFF], "mapNotifications": None}) is None
+    assert parse_mig({"alerts": [], "migAlerts": ["x", 3]}) is None
+    damaged = {"alerts": [], "migAlerts": ["x", 3], "mapNotifications": {"migRockets": False}}
+    assert parse_mig(damaged).status == "takeoff"
+    assert parse_mig(damaged).airfield == "unknown"
 
 
 def test_damaged_mig_fields_never_cost_the_alert_map():

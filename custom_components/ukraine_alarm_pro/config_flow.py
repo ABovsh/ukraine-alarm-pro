@@ -59,10 +59,17 @@ def _selected_regions(
     stored = stored or {}
     for rid in region_ids:
         if rid in flat:
+            # A district absent from this tree altogether is a missing branch
+            # (a partial answer), not a change: keep it, as for missing regions.
+            # One listed elsewhere in the tree has moved and is dropped.
+            kept = [
+                d for d in stored.get(rid, {}).get("descendants", [])
+                if d not in flat
+            ]
             selected[rid] = {
                 "name": flat[rid]["name"],
                 "ancestors": flat[rid]["ancestors"],
-                "descendants": flat[rid]["descendants"],
+                "descendants": [*flat[rid]["descendants"], *kept],
             }
         elif rid in stored:
             # Missing from this tree (outage, rename): keep what we had.

@@ -132,13 +132,18 @@ def parse_mig(raw: Any) -> MigState | None:
     notes = notes if isinstance(notes, dict) else {}
     if not alerts and notes.get("hasMig") is not True:
         return MigState()
+    rockets = notes.get("migRockets")
+    if not isinstance(rockets, bool):
+        # A flight without its launch flag is no evidence either way: reading
+        # it as "no launch" announced the same launch again on the next frame.
+        return None
     first = alerts[0] if alerts and isinstance(alerts[0], dict) else {}
     kind = first.get("type", notes.get("migType"))
     stamp = first.get("startDate", notes.get("lastMigUpdateTime"))
     # The feed marks "no time" with .NET's zero date.
     since = stamp if isinstance(stamp, str) and not stamp.startswith("0001-") else ""
     return MigState(
-        status="launch" if notes.get("migRockets") is True else "takeoff",
+        status="launch" if rockets else "takeoff",
         airfield=_MIG_AIRFIELDS.get(kind, "unknown") if isinstance(kind, str) else "unknown",
         since=since,
     )

@@ -174,6 +174,15 @@ class AlertEventHub:
         for region_id, (name, current) in states.items():
             previous = self._states.get(region_id)
             self._states[region_id] = current
+            if (
+                previous is not None
+                and previous.declared_started_at
+                and current.declared_started_at
+                and previous.declared_started_at != current.declared_started_at
+            ):
+                # The remembered colour belonged to the replaced declaration;
+                # the new one escalates on its own first yellow or red.
+                self._known_level.pop(region_id, None)
             known = self._known_level.get(region_id)
             if current.air_level in ("yellow", "red"):
                 self._known_level[region_id] = current.air_level
