@@ -75,9 +75,9 @@ The card is part of the integration; there is nothing else to install. Its view 
 on how many regions you select: one region gives the full card, several give a compact
 list. You can combine them, for example a list of all regions and a full card for yours.
 
-| Several regions | One region |
+| Several regions and the country map | One region |
 | --- | --- |
-| <img src="docs/images/card-regions-0.19.0.png" alt="Compact list: threats under the country-wide label, a line per region with the state, duration and share of time under alert over 24 h" width="400"> | <img src="docs/images/card-full-0.19.0.png" alt="Full card: country-wide threats, status, how long alerts usually last, alert details, day strip, statistics table and the selected day on the month chart" width="400"> |
+| <img src="docs/images/card-regions-0.19.0.png" alt="Compact list: threats under the country-wide label, a line per region with the state, duration and share of time under alert over 24 h" width="400"><br><br><img src="docs/images/card-map-0.19.0.png" alt="A card with the Country map section only: country-wide threats, red and yellow oblast tiles, your own region outlined and a legend counting the regions at each level" width="400"> | <img src="docs/images/card-full-0.19.0.png" alt="Full card: country-wide threats, status, how long alerts usually last, alert details, day strip, statistics table and the selected day on the month chart" width="400"> |
 
 The values in the screenshots are examples.
 
@@ -104,6 +104,14 @@ set their order there.
 - When data is stale the card says "No fresh data", not "All quiet", and shows the
   update time in red. An active alert on stale data gets a separate warning.
 - During an alert the card is tinted in the level's colour.
+- The country map is a separate section, off by default. A red or yellow tile is the alert
+  level in the oblast, a lighter one an alert in part of the oblast only, the outlined one
+  the oblast of the card's region. Kyiv, Kharkiv, Zaporizhzhia and Mykolaiv are shown on
+  their oblasts' tiles. A threat without a level, such as shelling, is red too and counted
+  as "Other" in the legend. When data is stale the tiles fade.
+- The integration pushes the map to the card over the WebSocket API and creates no
+  entities or database writes for it. After updating to 0.19.0 the map appears once Home
+  Assistant restarts.
 
 Tapping the card opens the alert sensor with its history. Tab moves focus to the card;
 Enter or Space opens the same sensor. **Tap action** and **Hold action** in the editor, or
@@ -119,26 +127,6 @@ the chart caption. Use the arrow keys when a chart has focus. Tap again, tap
 outside the chart, or press Esc to restore the usual caption. Hatching on the
 month chart marks days with partial data or days before observations began.
 Taps inside the chart select details and do not run the card's `tap_action`.
-
-### Country map
-
-<img src="docs/images/card-map-0.19.0.png" alt="A card with the Country map section only: country-wide threats, red and yellow oblast tiles, your own region outlined and a legend counting the regions at each level" width="400">
-
-The map is a separate card section, off by default. Switch it on in the editor: add it
-under the full card or keep it as the only section, as in the picture.
-
-- A red or yellow tile is the alert level in the oblast. A lighter tile means an alert in
-  part of the oblast only. A grey one means no alert. A threat without a level, such as
-  shelling, is red too and counted as "Other" in the legend.
-- The outlined tile is the oblast of the card's region. The cities of Kyiv, Kharkiv,
-  Zaporizhzhia and Mykolaiv are shown on their oblasts' tiles.
-- The legend counts the regions at each level; the line on top says how many of the 25
-  regions are under alert.
-- When data is stale the tiles fade.
-
-The map changes as soon as the alert map does. The integration pushes it to the card over
-the WebSocket API and creates no entities or database writes for it. After updating to
-0.19.0 the map appears once Home Assistant restarts.
 
 ### Adding the card
 
