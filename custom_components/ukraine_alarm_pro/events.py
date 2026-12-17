@@ -11,11 +11,11 @@ from __future__ import annotations
 import itertools
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from .models import MAX_AFFECTED_REGIONS, RegionView, ThreatLevel
+from .models import MAX_AFFECTED_REGIONS, RegionView, ThreatLevel, declared_at
 
 
 def _before(stamp: str, other: str) -> bool:
@@ -69,6 +69,8 @@ class RegionState:
     reasons: tuple[str, ...] = ()
     coverage: str = "none"
     declared_started_at: str | None = None
+    # Internal to escalation memory. Each accepted view replaces this stamp.
+    air_started: datetime | None = field(default=None, compare=False)
 
     @classmethod
     def from_view(cls, view: RegionView) -> RegionState:
@@ -82,6 +84,14 @@ class RegionState:
             ),
             coverage=view.coverage,
             declared_started_at=view.started.isoformat() if view.started else None,
+            air_started=min(
+                (
+                    stamp
+                    for alert in view.alerts
+                    if alert.type == "AIR" and (stamp := declared_at(alert)) is not None
+                ),
+                default=None,
+            ),
         )
 
     def as_dict(self) -> dict[str, Any]:
@@ -176,9 +186,9 @@ class AlertEventHub:
             self._states[region_id] = current
             if (
                 previous is not None
-                and previous.declared_started_at
-                and current.declared_started_at
-                and previous.declared_started_at != current.declared_started_at
+                and previous.air_started is not None
+                and current.air_started is not None
+                and previous.air_started != current.air_started
             ):
                 # The remembered colour belonged to the replaced declaration;
                 # the new one escalates on its own first yellow or red.

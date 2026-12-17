@@ -70,8 +70,10 @@ This project follows [Semantic Versioning](https://semver.org/).
   Districts missing from the list are now kept.
 - A data frame without the MiG launch flag no longer ends a launch, so the same
   launch is no longer announced twice on the MiG event.
+- The MiG sensor shows a confirmed take-off even when the launch flag is missing.
 - When a different alert replaced the previous one during a data gap, its first
   red or yellow level could be reported as an update instead of an escalation.
+- Overlapping artillery alerts no longer suppress or repeat air alert escalations.
 - A new reason or coverage during an ongoing alert no longer rewrites the whole
   alert journal on disk; only the small confirmation file is updated.
 - A change in one region no longer makes every region's "last cleared" sensor
@@ -84,9 +86,10 @@ This project follows [Semantic Versioning](https://semver.org/).
 - After a quick reload during a new alert, the first HTTP map could be older
   than the restored one and switch the alert off as current data. The first
   HTTP map now waits until the map cache has expired (up to 30 seconds).
-- After a damaged WebSocket update, the map is now reloaded over HTTP at once.
-  Before this fix, the previous map stayed current until the next update or the
-  check up to 12 minutes later.
+- After a damaged or unreadable WebSocket update, the map is reloaded over HTTP
+  once the map cache has caught up, 30 seconds later. Before this fix, the
+  previous map stayed current until the next update or the check up to 12
+  minutes later.
 
 ## [0.17.0] - 2026-11-30
 

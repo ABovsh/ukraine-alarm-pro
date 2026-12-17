@@ -120,14 +120,20 @@ _MIG_AIRFIELDS = {"Savasleika": "savasleika", "Mozdok": "mozdok"}
 
 
 def parse_mig(raw: Any) -> MigState | None:
-    """Read the additive MiG fields; None means the feed says nothing about them.
+    """Read a confirmed MiG status from the feed."""
+    mig, launch_known = _parse_mig(raw)
+    return mig if launch_known else None
+
+
+def _parse_mig(raw: Any) -> tuple[MigState | None, bool]:
+    """Read the MiG fields and whether the status is certain from this frame alone.
 
     Only the WebSocket feed carries them. Damage here must never cost the alert
     map, and must never read as a confirmed "no MiG" either.
     """
     alerts = raw.get("migAlerts") if isinstance(raw, dict) else None
     if not isinstance(alerts, list):
-        return None
+        return None, False
     notes = raw.get("mapNotifications")
     notes = notes if isinstance(notes, dict) else {}
     if not alerts:
@@ -135,24 +141,24 @@ def parse_mig(raw: Any) -> MigState | None:
         if not isinstance(has_mig, bool):
             # No flag is no evidence: reading it as "no MiG" ended an ongoing
             # flight and announced it again on the next complete frame.
-            return None
+            return None, False
         if not has_mig:
-            return MigState()
+            return MigState(), True
     rockets = notes.get("migRockets")
-    if not isinstance(rockets, bool):
-        # A flight without its launch flag is no evidence either way: reading
-        # it as "no launch" announced the same launch again on the next frame.
-        return None
+    launch_known = isinstance(rockets, bool)
     first = alerts[0] if alerts and isinstance(alerts[0], dict) else {}
+    if not launch_known and not (first or notes.get("hasMig") is True):
+        return None, False
     kind = first.get("type", notes.get("migType"))
     stamp = first.get("startDate", notes.get("lastMigUpdateTime"))
     # The feed marks "no time" with .NET's zero date.
     since = stamp if isinstance(stamp, str) and not stamp.startswith("0001-") else ""
-    return MigState(
-        status="launch" if rockets else "takeoff",
+    mig = MigState(
+        status="launch" if rockets is True else "takeoff",
         airfield=_MIG_AIRFIELDS.get(kind, "unknown") if isinstance(kind, str) else "unknown",
         since=since,
     )
+    return mig, launch_known
 
 
 @dataclass(frozen=True)
@@ -233,6 +239,8 @@ class Snapshot:
     mig: MigState | None = None
     # None: this feed carries no country-wide threats (polling, a restored map).
     country: dict[str, CountryThreat] | None = None
+    # A flight can be visible before its launch flag is available in this frame.
+    mig_launch_known: bool = True
 
     @property
     def active_region_count(self) -> int:
@@ -341,8 +349,13 @@ def parse_alert_payload(raw: dict[str, Any] | list[dict[str, Any]]) -> Snapshot:
             _parse_alert(alert, region_id, where=f"{where} alert {i}")
             for i, alert in enumerate(active)
         )
+    mig, mig_launch_known = _parse_mig(raw)
     return Snapshot(
-        regions=regions, names=names, mig=parse_mig(raw), country=parse_country(raw)
+        regions=regions,
+        names=names,
+        mig=mig,
+        country=parse_country(raw),
+        mig_launch_known=mig_launch_known,
     )
 
 

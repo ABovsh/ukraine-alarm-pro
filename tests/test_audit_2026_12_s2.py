@@ -59,12 +59,17 @@ def _hub_events(steps):
 
 
 def test_s2_05_a_new_declaration_after_a_gap_escalates_on_its_own_red():
+    from datetime import datetime
+
     from custom_components.ukraine_alarm_pro.events import RegionState
 
     old = "2026-12-17T00:00:00+00:00"
     new = "2026-12-17T02:00:00+00:00"
     def air(level, declared):
-        return RegionState(active=True, threat_types=("air",), air_level=level, declared_started_at=declared)
+        return RegionState(
+            active=True, threat_types=("air",), air_level=level,
+            declared_started_at=declared, air_started=datetime.fromisoformat(declared),
+        )
     common = [("bootstrap", RegionState()), ("live", air("none", old)), ("live", air("red", old))]
     # After the gap the region has a different declaration, colour not yet known.
     replaced = _hub_events([*common, ("recovery", air("unknown", new)), ("live", air("red", new))])

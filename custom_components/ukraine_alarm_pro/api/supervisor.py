@@ -17,6 +17,7 @@ from ..const import (
     CROSS_CHECK_MIN_INTERVALS,
     CROSS_CHECK_MIN_SECONDS,
     CROSS_CHECK_WINDOW_SECONDS,
+    HTTP_MAP_MAX_LAG_SECONDS,
 )
 from ..models import Snapshot
 from .errors import LostPublication, TransportError
@@ -101,6 +102,11 @@ class TransportSupervisor:
         self._seed_hold = 0.0
         self._http_task: asyncio.Task | None = None
         self._http_revision = 0
+        # Replaced with each shared HTTP request and cleared on stop.
+        self._http_started_at = 0.0
+        # A lost publication sets this lower bound on HTTP request start time.
+        # The next accepted map or stop clears it.
+        self._http_not_before = 0.0
         self._poll_failures = 0
         self._poll_retry_after = 0.0
         self._last_poll_warning: float | None = None
@@ -130,6 +136,11 @@ class TransportSupervisor:
         self._mode_listener = listener
 
     def _emit(self, snap: Snapshot, *, source: str = MODE_WS) -> None:
+        self._http_not_before = 0.0
+        if self._resync_task is not None:
+            if self._resync_task is not asyncio.current_task():
+                self._resync_task.cancel()
+            self._resync_task = None
         self.snapshot_revision += 1
         self._last_success = time.monotonic()
         self._last_snap = snap
@@ -213,29 +224,44 @@ class TransportSupervisor:
         )
 
     async def _fetch_poll(self, context: str) -> Snapshot | None:
-        if self._http_task is None or self._http_task.done():
-            self._http_revision = self.snapshot_revision
-            self._http_task = asyncio.create_task(
-                self._poll.fetch(), name="uap-http-snapshot"
-            )
-        task = self._http_task
-        revision = self._http_revision
-        try:
-            snap = await asyncio.shield(task)
-            self._poll_retry_after = 0.0
+        revision = self.snapshot_revision
+        while revision == self.snapshot_revision:
+            now = time.monotonic()
+            if now < self._http_not_before:
+                await asyncio.sleep(self._http_not_before - now)
+                continue
+            if self._http_task is None or self._http_task.done():
+                self._http_revision = revision
+                self._http_started_at = now
+                self._http_task = asyncio.create_task(
+                    self._poll.fetch(), name="uap-http-snapshot"
+                )
+            started = self._http_started_at
+            request_revision = self._http_revision
+            error = None
+            try:
+                snap = await asyncio.shield(self._http_task)
+            # Best effort only: a failing cross-check must never kill the caller.
+            except Exception as err:  # noqa: BLE001
+                snap, error = None, err
             if revision != self.snapshot_revision:
                 return None
+            if started < self._http_not_before:
+                # The shared request predates the loss or its cache deadline.
+                # Let it finish, then share a new request.
+                continue
+            if request_revision != revision:
+                return None
+            if error is None:
+                self._poll_retry_after = 0.0
+            else:
+                self._poll_retry_after = getattr(error, "retry_after", 0.0)
+                now = time.monotonic()
+                if self._last_poll_warning is None or now - self._last_poll_warning >= 300:
+                    _LOGGER.warning("%s: %s", context, error)
+                    self._last_poll_warning = now
             return snap
-        except asyncio.CancelledError:
-            raise
-        # Best effort only: a failing cross-check must never kill the caller.
-        except Exception as err:  # noqa: BLE001
-            self._poll_retry_after = getattr(err, "retry_after", 0.0)
-            now = time.monotonic()
-            if self._last_poll_warning is None or now - self._last_poll_warning >= 300:
-                _LOGGER.warning("%s: %s", context, err)
-                self._last_poll_warning = now
-            return None
+        return None
 
     async def stop(self) -> None:
         # First: an answer already on its way back must not reach the listener.
@@ -262,6 +288,7 @@ class TransportSupervisor:
         self._seed_task = None
         self._resync_task = None
         self._http_task = None
+        self._http_started_at = self._http_not_before = 0.0
         await self._ws.close()
 
     async def _run(self) -> None:
@@ -275,10 +302,12 @@ class TransportSupervisor:
                     self._accept_ws(snap)
             except TransportError as err:
                 failures = self._count_failure(failures, started)
-                if isinstance(err, LostPublication) and (
-                    self._resync_task is None or self._resync_task.done()
-                ):
-                    self._resync_task = self._task_factory(self._resync(), "map-resync")
+                if isinstance(err, LostPublication):
+                    # The HTTP map is cached: until the cache has caught up with
+                    # the lost change, it can still serve the map before it.
+                    self._http_not_before = time.monotonic() + HTTP_MAP_MAX_LAG_SECONDS
+                    if self._resync_task is None or self._resync_task.done():
+                        self._resync_task = self._task_factory(self._resync(), "map-resync")
                 _LOGGER.debug(
                     "WS failure %s/%s: %s", failures, self._max_ws_failures, err
                 )

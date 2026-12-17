@@ -501,7 +501,6 @@ class AlertHistory:
         at this session's start: the time between its last confirmation and
         this session's first data is a gap, as after any restart.
         """
-        replay, self._replay = self._replay or [], None
         fresh = AlertHistory(
             self._store,
             now=self._now,
@@ -511,8 +510,8 @@ class AlertHistory:
         )
         await fresh.async_load()
         if fresh._unreadable:
-            self._replay = replay
             raise HistoryUnreadableError("saved journal still unreadable")
+        replay = self._replay or []
         for entry in replay:
             if entry[0] == "confirm":
                 fresh.confirm(entry[1], entry[2])

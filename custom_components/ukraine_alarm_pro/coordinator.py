@@ -349,8 +349,8 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
         if clock_jump or affected:
             self.async_update_percentages(region_ids=None if clock_jump else affected)
         self.changed_regions = None
-        if snap.mig is not None:
-            self._publish_mig_event(snap.mig)
+        if snap.mig is not None and self._mig is not None:
+            self._publish_mig_event(self._mig)
         if snap.country is not None and self.supervisor.mode == MODE_WS:
             self._publish_country_events(snap.country, previous_country or {})
         if was_stale:
@@ -359,9 +359,17 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
     def _update_country_fields(self, snap: Snapshot, received: float) -> bool:
         """Store fresh fields before listeners read this snapshot. HTTP has neither."""
         changed = False
-        if snap.mig is not None:
-            changed = snap.mig != self.mig_state
-            self._mig = snap.mig
+        if (mig := snap.mig) is not None:
+            previous = self.mig_state
+            if (
+                not snap.mig_launch_known
+                and previous is not None
+                and previous.status == "launch"
+                and (mig.airfield, mig.since) == (previous.airfield, previous.since)
+            ):
+                mig = previous
+            changed = mig != previous
+            self._mig = mig
             self._mig_monotonic = received
         if snap.country is not None and self.supervisor.mode == MODE_WS:
             changed |= (

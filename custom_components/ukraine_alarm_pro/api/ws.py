@@ -37,7 +37,7 @@ def _publication(frame: dict) -> Snapshot | None:
     return _parse(data.get("data") if isinstance(data, dict) else None)
 
 
-def _replies(data: str) -> list[dict]:
+def _replies(data: str, *, live: bool = False) -> list[dict]:
     """The replies in one frame; anything but JSON objects is a broken stream.
 
     Centrifugo's JSON protocol may batch several replies into one frame,
@@ -52,7 +52,8 @@ def _replies(data: str) -> list[dict]:
         try:
             reply = json.loads(line)
         except (ValueError, RecursionError) as err:
-            raise TransportError(f"malformed ws frame: {err}") from err
+            error_type = LostPublication if live else TransportError
+            raise error_type(f"malformed ws frame: {err}") from err
         if not isinstance(reply, dict):
             raise TransportError(f"unexpected ws reply: {type(reply).__name__}")
         replies.append(reply)
@@ -154,7 +155,7 @@ class WsTransport:
                 msg = await ws.receive()
                 if msg.type != aiohttp.WSMsgType.TEXT:
                     raise TransportError(f"ws closed: {msg.type}")
-                for frame in _replies(msg.data):
+                for frame in _replies(msg.data, live=True):
                     if (snap := _publication(frame)) is not None:
                         yield snap
         except (TimeoutError, aiohttp.ClientError) as err:

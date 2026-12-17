@@ -70,13 +70,14 @@ class _Poll:
         return self.snap
 
 
-async def test_s3_04_a_rejected_publication_is_followed_by_an_http_resync():
+async def test_s3_04_a_rejected_publication_is_followed_by_an_http_resync(monkeypatch):
     import asyncio
 
-    from custom_components.ukraine_alarm_pro.api.supervisor import TransportSupervisor
+    from custom_components.ukraine_alarm_pro.api import supervisor as transport
 
+    monkeypatch.setattr(transport, "HTTP_MAP_MAX_LAG_SECONDS", 0.02)
     poll = _Poll(ALERT)
-    sup = TransportSupervisor(ws=_Ws(), poll=poll, ws_retry_delay=0.01, seed_delay=0.01)
+    sup = transport.TransportSupervisor(ws=_Ws(), poll=poll, ws_retry_delay=0.01, seed_delay=0.01)
     seen = []
     sup.set_listener(seen.append)
     await sup.start()
