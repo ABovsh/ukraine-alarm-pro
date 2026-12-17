@@ -1307,7 +1307,8 @@ class UkraineAlarmProCard extends HTMLElement {
       const cls = [level, part && "part"].filter(Boolean).join(" ");
       const title = (name, own) => esc([name, t.mapLevel[level], part && t.mapPart, own && t.mapOwn].filter(Boolean).join(" · "));
       const own = isOwn(tile) && !cityOwn;
-      const marker = kyiv ? `<circle class="capital${cityOwn ? " own" : ""}" cx="${MAP_KYIV[0]}" cy="${MAP_KYIV[1]}" r="12">`
+      const capital = cityOwn ? "capital own" : "capital";
+      const marker = kyiv ? `<circle class="${capital}" cx="${MAP_KYIV[0]}" cy="${MAP_KYIV[1]}" r="12">`
         + `<title>${title(t.mapKyiv, cityOwn)}</title></circle>` : "";
       return `<g class="${cls}"><path class="oblast${own ? " own" : ""}" d="${MAP_SHAPES[tile.id]}">`
         + `<title>${title(tile.name, own)}</title></path>${marker}`
