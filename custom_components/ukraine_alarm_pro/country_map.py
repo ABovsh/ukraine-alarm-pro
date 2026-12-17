@@ -62,12 +62,14 @@ def country_tiles(snap: Snapshot | None, tree: dict[str, dict[str, Any]]) -> lis
         if snap is not None:
             for rid in rids:
                 found += region_alerts(snap, rid, (), tree[rid]["descendants"])
-        whole = any(alert.region_id == tile for alert in found)
+        coverage = "none"
+        if found:
+            coverage = "whole" if any(alert.region_id == tile for alert in found) else "partial"
         tiles.append({
             "id": tile,
             "name": tree[tile]["name"],
             "level": _level(found),
-            "coverage": "none" if not found else "whole" if whole else "partial",
+            "coverage": coverage,
         })
     return sorted(tiles, key=lambda tile: (len(tile["id"]), tile["id"]))
 
