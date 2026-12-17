@@ -580,7 +580,10 @@ class UkraineAlarmProCard extends HTMLElement {
     const event = ids.event ? this._hass.states[ids.event] : undefined;
     const percentages = [ids.percentage24h, ids.percentage7d].map((id) => this._hass.states[id]?.last_updated).join("|");
     const day = new Date().toLocaleDateString("sv", { timeZone: this._hass.config?.time_zone || undefined });
-    const trigger = `${rid}|${section}|${event?.state}|${this._hass.states[ids.alert].state}|${percentages}|${day}`;
+    // "typical" reads closed episodes only: events and shares within an alert
+    // (a new reason, a level change) do not change it; its start and end do.
+    const typicalOnly = section === "typical";
+    const trigger = `${rid}|${section}|${typicalOnly ? "" : event?.state}|${this._hass.states[ids.alert].state}|${typicalOnly ? "" : percentages}|${day}`;
     const age = this._stats ? Date.now() - this._stats.fetched : Infinity;
     const maxAge = this._hass.states[ids.alert].state === "on" ? STATS_FRESH_ACTIVE : STATS_FRESH_QUIET;
     if (this._stats?.trigger === trigger && age < maxAge) return;
@@ -663,7 +666,13 @@ class UkraineAlarmProCard extends HTMLElement {
     const { day, hi } = this._rolling(stats);
     // The strip draws only the last 24 hours: a gap earlier in the week does not hatch it,
     // nor does a gap too short to withhold the share (under 1 % of the day).
-    const incomplete = !Number.isFinite(day?.percentage);
+    // An answer from before the all clear, or a failed refresh, is not current:
+    // no live segment, and the strip is marked like other incomplete data.
+    const ids = this._entities();
+    const alertOn = Boolean(ids) && this._hass.states[ids.alert]?.state === "on";
+    const outdated = this._statsFailed?.rid === stats?.rid
+      || (!alertOn && (day?.intervals || []).some((interval) => interval.ongoing));
+    const incomplete = !Number.isFinite(day?.percentage) || outdated;
     // Complete 24 h union supplied by the same calculation as the sensors.
     const lo = hi - 86400000;
     let selectedTitle = "";
@@ -676,7 +685,7 @@ class UkraineAlarmProCard extends HTMLElement {
       const level = ["red", "yellow"].includes(interval.maximum_air_level) ? interval.maximum_air_level : "other";
       const selected = this._chartSelected("timeline", interval.start);
       if (selected) selectedTitle = title;
-      return `<span class="seg ${level}${interval.ongoing ? " live" : ""}${interval.had_gap ? " gap" : ""}${selected ? " selected" : ""}" data-chart-item="${esc(interval.start)}" style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%" title="${esc(title)}"></span>`;
+      return `<span class="seg ${level}${interval.ongoing && alertOn && !outdated ? " live" : ""}${interval.had_gap ? " gap" : ""}${selected ? " selected" : ""}" data-chart-item="${esc(interval.start)}" style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%" title="${esc(title)}"></span>`;
     }).join("");
     // The strip is a rolling 24 h; mark the real local 00/06/12/18 hours on it.
     const marks = clockMarks(lo, hi, fmt.config?.time_zone);

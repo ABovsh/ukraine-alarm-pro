@@ -394,3 +394,362 @@ async def test_d08_failed_journal_write_is_retried(
     await hass.async_block_till_done()
     await coordinator.async_flush_history()
     assert "31" not in hass_storage[key]["data"]["active"]
+
+
+class _FlakyLoadStore:
+    """A journal file that is briefly unreadable (I/O error) or damaged (bad JSON)."""
+
+    def __init__(self, data, fail_loads, cause):
+        self.data = data
+        self.fail_loads = fail_loads
+        self.cause = cause
+        self.saves = 0
+
+    async def async_load(self):
+        from homeassistant.exceptions import HomeAssistantError
+
+        if self.fail_loads:
+            self.fail_loads -= 1
+            raise HomeAssistantError("Error while loading journal") from self.cause
+        return self.data
+
+    async def async_save(self, data):
+        self.saves += 1
+        self.data = data
+
+
+async def _saved_journal():
+    from test_alert_history import T0, FakeStore, _hist, _payload
+
+    store = FakeStore()
+    history, _ = _hist(store, now=T0)
+    await history.async_load()
+    history.confirm(["31"], T0)
+    history.handle_event("started", _payload("started", T0 + timedelta(minutes=1), active=True))
+    history.handle_event("cleared", _payload("cleared", T0 + timedelta(minutes=6), active=False))
+    await history.async_flush()
+    assert len(store.data["episodes"]) == 1
+    return store.data
+
+
+async def test_s1_08_an_unreadable_journal_is_never_overwritten():
+    import pytest
+    from test_alert_history import T0, _hist, _payload
+
+    saved = await _saved_journal()
+    store = _FlakyLoadStore(saved, fail_loads=2, cause=PermissionError("denied"))
+    history, clock = _hist(store, now=T0 + timedelta(days=1))
+    await history.async_load()  # does not raise: alerts keep working
+    history.confirm(["31"], clock["now"])
+    history.handle_event("started", _payload("started", clock["now"], active=True))
+
+    with pytest.raises(Exception, match="unreadable"):
+        await history.async_flush()  # still unreadable: no write, retried later
+    assert store.saves == 0 and not history.readable_again
+
+    await history.async_flush()  # readable again: still no write, a reload takes over
+    await history.async_flush()
+    assert store.saves == 0 and history.readable_again
+    assert store.data is saved
+
+
+async def test_s1_08_a_damaged_journal_still_starts_a_new_one():
+    import json as _json
+
+    from test_alert_history import T0, _hist
+
+    saved = await _saved_journal()
+    store = _FlakyLoadStore(saved, fail_loads=1, cause=_json.JSONDecodeError("bad", "x", 0))
+    history, _ = _hist(store, now=T0 + timedelta(days=1))
+    await history.async_load()
+    await history.async_flush()
+    assert store.saves == 1 and store.data["episodes"] == []
+
+
+async def test_s1_08_coordinator_reloads_once_the_journal_reads_again(
+    hass, enable_custom_integrations
+):
+    entry, _push = await _setup(hass)
+    coordinator = entry.runtime_data
+    coordinator.history.readable_again = False
+
+    async def flush():
+        coordinator.history.readable_again = True
+
+    with (
+        patch.object(coordinator.history, "async_flush", side_effect=flush),
+        patch.object(hass.config_entries, "async_schedule_reload") as reload,
+    ):
+        await coordinator.async_flush_history()  # unload or shutdown: no reload
+        reload.assert_not_called()
+        now = dt_util.utcnow()
+        await coordinator.async_flush_history(now)  # the periodic timer
+        await coordinator.async_flush_history(now)
+    reload.assert_called_once_with(entry.entry_id)
+
+
+async def test_s1_01_a_new_declaration_after_a_gap_has_no_known_start(
+    hass, enable_custom_integrations
+):
+    """Reception lost mid-alert; when it returns the region has a different alert."""
+    import time
+    from types import SimpleNamespace
+
+    from custom_components.ukraine_alarm_pro import coordinator
+
+    entry, push = await _setup(hass)
+    await _install(hass, language="en")
+    calls = async_capture_events(hass, "uap_test")
+    start = dt_util.utcnow().replace(microsecond=0)
+    base = time.monotonic()
+
+    def declaration(minute):
+        alert = {"type": "AIR", "lastUpdate": (start + timedelta(minutes=minute)).isoformat(),
+                 "activeAlertLevels": [{"alertLevel": "Yellow"}]}
+        return parse_alert_payload([{"regionId": "31", "activeAlerts": [alert]}])
+
+    first, second = declaration(0), declaration(120)
+    for minute in range(-5, 131, 5):
+        now = start + timedelta(minutes=minute)
+        elapsed = SimpleNamespace(monotonic=lambda minute=minute: base + 60 * minute)
+        with patch.object(coordinator, "time", elapsed), patch.object(dt_util, "utcnow", return_value=now):
+            if 5 < minute < 125:
+                entry.runtime_data.async_check_stale()
+            else:
+                push(first if 0 <= minute < 10 else second if 120 <= minute < 130 else CLEAR)
+        await hass.async_block_till_done()
+    row = hass.states.get("event.uap_31_event").attributes
+    assert row["event_type"] == "cleared" and row["origin"] == "live"
+    assert row["active_since_known"] is False
+    assert calls[-1].data["msg"] == "м. Київ: all clear."
+
+
+async def test_s1_01_the_same_declaration_after_a_gap_keeps_its_start(
+    hass, enable_custom_integrations
+):
+    import time
+    from types import SimpleNamespace
+
+    from custom_components.ukraine_alarm_pro import coordinator
+
+    entry, push = await _setup(hass)
+    await _install(hass, language="en")
+    calls = async_capture_events(hass, "uap_test")
+    start = dt_util.utcnow().replace(microsecond=0)
+    base = time.monotonic()
+    alert = {"type": "AIR", "lastUpdate": start.isoformat(), "activeAlertLevels": [{"alertLevel": "Yellow"}]}
+    active = parse_alert_payload([{"regionId": "31", "activeAlerts": [alert]}])
+    for minute in range(-5, 51, 5):
+        now = start + timedelta(minutes=minute)
+        elapsed = SimpleNamespace(monotonic=lambda minute=minute: base + 60 * minute)
+        with patch.object(coordinator, "time", elapsed), patch.object(dt_util, "utcnow", return_value=now):
+            if 5 < minute < 40:
+                entry.runtime_data.async_check_stale()
+            else:
+                push(active if 0 <= minute < 50 else CLEAR)
+        await hass.async_block_till_done()
+    assert calls[-1].data["msg"] == "м. Київ: all clear. Observed duration: 50 min."
+
+
+async def test_s1_07_a_backward_clock_correction_never_gives_a_negative_duration(
+    hass, enable_custom_integrations
+):
+    import time
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from custom_components.ukraine_alarm_pro import coordinator
+
+    _entry, push = await _setup(hass)
+    await _install(hass, language="en")
+    calls = async_capture_events(hass, "uap_test")
+    start = dt_util.utcnow().replace(microsecond=0)
+    base = time.monotonic()
+    active = _air()
+    active.regions["31"] = [replace(active.regions["31"][0], last_update=start.isoformat())]
+    for minute, snap in [(-5, CLEAR), (0, active), (5, active), (10, CLEAR)]:
+        at = start + timedelta(minutes=minute - (60 if minute >= 5 else 0))
+        elapsed = SimpleNamespace(monotonic=lambda minute=minute: base + 60 * minute)
+        with patch.object(coordinator, "time", elapsed), patch.object(dt_util, "utcnow", return_value=at):
+            push(snap)
+        await hass.async_block_till_done()
+    assert [e.data["kind"] for e in calls] == ["started", "cleared"]
+    assert calls[-1].data["msg"] == "м. Київ: all clear."
+
+
+async def _first_data_at(minute_first, hass=None):
+    """A journal created 10 min before midnight; data arrive from `minute_first`."""
+    from datetime import UTC, date
+
+    from test_alert_history import FakeStore, _hist
+
+    from custom_components.ukraine_alarm_pro.events import AlertEventHub, RegionState
+    from custom_components.ukraine_alarm_pro.models import region_view
+
+    midnight = dt_util.start_of_local_day(date(2026, 12, 12)).astimezone(UTC)
+    store, beat = FakeStore(), FakeStore()
+    journal, clock = _hist(store, now=midnight - timedelta(minutes=10), heartbeat_store=beat)
+    await journal.async_load()
+    events = AlertEventHub()
+    events.add_listener(None, journal.handle_event)
+    alert = {"type": "AIR", "lastUpdate": (midnight + timedelta(minutes=390)).isoformat()}
+    for minute in range(-10, 481, 5):
+        at = clock["now"] = midnight + timedelta(minutes=minute)
+        if minute < minute_first:
+            journal.mark_gap(["31"])
+        else:
+            if not events.bootstrapped:
+                journal.mark_gap(["31"])
+            journal.confirm(["31"], at)
+            data = [{"regionId": "31", "activeAlerts": [alert]}] if 390 <= minute < 450 else []
+            state = RegionState.from_view(region_view(parse_alert_payload(data), "31"))
+            events.accept({"31": ("Kyiv", state)}, observed_at=at.isoformat(),
+                          origin="live" if events.bootstrapped else "bootstrap")
+        await journal.async_flush()
+    result = journal.calendar("31")
+    return result["today"]["percentage"], result["month"]["daily"][-1]["quality"], store, journal
+
+
+async def test_s1_02_a_new_journal_covers_from_its_first_data():
+    percentage, quality, store, _ = await _first_data_at(360)
+    assert (percentage, quality) == (50.0, "gaps")
+    assert store.data["live_since_complete"] is True
+
+
+async def test_s1_02_a_new_journal_with_data_from_the_start_is_complete():
+    percentage, quality, _, _ = await _first_data_at(-10)
+    assert (percentage, quality) == (12.5, "complete")
+
+
+async def test_s1_02_an_old_journal_keeps_its_start_for_early_regions():
+    """Journals from before per-region tracking keep the journal's start."""
+    from test_alert_history import T0, FakeStore, _hist
+
+    store = FakeStore({
+        "schema_version": 2, "created_at": (T0 - timedelta(days=3)).isoformat(),
+        "active": {}, "episodes": [], "confirmed": {"31": T0.isoformat()},
+        "live_since": {"31": (T0 - timedelta(days=1)).isoformat()},
+    })
+    history, _ = _hist(store, now=T0)
+    await history.async_load()
+    assert history._journal_start("31") == (T0 - timedelta(days=3)).isoformat()
+
+
+async def test_s1_03_after_a_restart_unconfirmed_time_is_not_covered(
+    hass, enable_custom_integrations, hass_storage
+):
+    from datetime import UTC, date
+
+    from test_alert_history import FakeStore, _hist, _payload
+
+    from custom_components.ukraine_alarm_pro.const import DOMAIN
+    from custom_components.ukraine_alarm_pro.history import (
+        heartbeat_storage_key,
+        history_storage_key,
+    )
+
+    await hass.config.async_set_time_zone("Europe/Kyiv")
+    midnight = dt_util.start_of_local_day(date(2026, 12, 12)).astimezone(UTC)
+    main, beat = FakeStore(), FakeStore()
+    journal, clock = _hist(main, now=midnight - timedelta(days=1), heartbeat_store=beat)
+    await journal.async_load()
+    journal.confirm(["31"], clock["now"])
+    clock["now"] = midnight - timedelta(minutes=40)
+    journal.handle_event("started", _payload("started", clock["now"], active=True,
+                                             declared=clock["now"].isoformat()))
+    await journal.async_flush()
+    clock["now"] += timedelta(minutes=10)
+    journal.confirm(["31"], clock["now"])
+    await journal.async_flush()
+    for key, store in ((history_storage_key("test1"), main), (heartbeat_storage_key("test1"), beat)):
+        hass_storage[key] = {"key": key, "version": 1, "minor_version": 1, "data": store.data}
+    entry, _ = await _setup(hass)
+    coordinator = entry.runtime_data
+    coordinator.history._now = lambda: midnight + timedelta(minutes=90)
+    assert coordinator.is_stale and coordinator.last_push is None
+    response = await hass.services.async_call(
+        DOMAIN, "get_summary", {"region_id": "31"}, blocking=True, return_response=True
+    )
+    today = response["calendar"]["today"]
+    assert today["quality"] == "stale"
+    assert (today["percentage"], today["gap_seconds"]) == (None, 5400)
+
+
+def _render_timeline(alert, failed=False):
+    import subprocess
+
+    card = Path(__file__).parent.parent / "custom_components/ukraine_alarm_pro/frontend/ukraine-alarm-pro-card.js"
+    harness = (Path(__file__).parent / "card_render_harness.js").read_text().split("const episodes =")[0]
+    program = harness + """
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const card = new Card();
+const h = hass({language:"en", alert: input.alert});
+card.setConfig({entity:"binary_sensor.uap_31_alert", sections:["timeline"]});
+card._hass = h;
+const rolling = {percentage: 2.1, quality: "complete", window_seconds: 86400,
+  intervals: [{start: iso(30), end: iso(0), ongoing: true, maximum_air_level: "red", had_gap: false}]};
+card._stats = {rid: "31", trigger: "x", fetched: Date.now(), summary: {rolling_24h: rolling,
+  rolling_calculated_at: iso(0)}, episodes: []};
+if (input.failed) card._statsFailed = {rid: "31", at: Date.now()};
+card._render();
+console.log(card.shadowRoot.innerHTML.split("</style>").pop());
+"""
+    return subprocess.check_output(
+        ["node", "-e", program, "audit", str(card)], text=True, timeout=8,
+        input=json.dumps({"alert": alert, "failed": failed}),
+    )
+
+
+def test_s1_06_after_a_clear_an_old_answer_is_not_drawn_live():
+    import re
+
+    live = re.compile(r'class="seg [^"]*\blive\b')
+    during = _render_timeline("on")
+    assert live.search(during) and 'class="strip"' in during
+    # The binary sensor already says the alert ended; the journal answer is older.
+    after = _render_timeline("off")
+    assert not live.search(after)
+    assert 'class="strip incomplete"' in after
+    # A failed refresh also marks the strip as not current.
+    assert 'class="strip incomplete"' in _render_timeline("on", failed=True)
+
+
+def test_s1_05_events_within_an_alert_do_not_refetch_typical_durations():
+    import subprocess
+
+    card = Path(__file__).parent.parent / "custom_components/ukraine_alarm_pro/frontend/ukraine-alarm-pro-card.js"
+    harness = (Path(__file__).parent / "card_render_harness.js").read_text().split("const episodes =")[0]
+    program = harness + """
+(async () => {
+  const h = hass({language: "en", alert: "on", threat: "air", types: "air", level: "red", started: iso(30)});
+  h.states["sensor.uap_31_alert_percentage_24h"] = {state: "5.0", attributes: {region_id: "31"}, last_updated: "p0"};
+  h.entities["sensor.uap_31_alert_percentage_24h"] = reg("alert_percentage_24h");
+  let calls = 0;
+  h.connection = new EventTarget();
+  h.callWS = async () => { calls++; return {typical: {count: 10, median_seconds: 1800, p75_seconds: 2400, days: 7}}; };
+  const card = new Card();
+  card.isConnected = true;
+  card.setConfig({entity: "binary_sensor.uap_31_alert", sections: ["status"], hide: ["status.updated"]});
+  const start = Date.now();
+  const counts = [];
+  const step = async (minute, alert, eventState, share) => {
+    Date.now = () => start + minute * 60000;
+    const states = {...h.states,
+      "binary_sensor.uap_31_alert": {...h.states["binary_sensor.uap_31_alert"], state: alert},
+      "event.uap_31_event": {...h.states["event.uap_31_event"], state: eventState},
+      "sensor.uap_31_alert_percentage_24h": {...h.states["sensor.uap_31_alert_percentage_24h"], last_updated: share}};
+    card.hass = {...h, states};
+    await new Promise((resolve) => setImmediate(resolve));
+    counts.push(calls);
+  };
+  // A new reason or level writes the event and moves the share; the alert goes on.
+  for (let minute = 0; minute < 4; minute++) await step(minute, "on", `e${minute}`, `p${minute}`);
+  await step(4, "off", "e-clear", "p4");
+  await step(4.5, "on", "e-start", "p5");
+  console.log(JSON.stringify(counts));
+})().catch((err) => { console.error(err); process.exitCode = 1; });
+"""
+    counts = json.loads(subprocess.check_output(
+        ["node", "-e", program, "audit", str(card)], text=True, timeout=8))
+    assert counts[:4] == [1, 1, 1, 1]
+    assert counts[-1] == 2  # a new alert after the clear asks again

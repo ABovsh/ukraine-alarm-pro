@@ -51,6 +51,19 @@ This project follows [Semantic Versioning](https://semver.org/).
   ends a launch, so the same launch is not reported twice.
 - If writing the alert journal to disk fails, the write is retried. Before this
   fix, one failure could leave an ended alert open and make it longer.
+- If the alert journal cannot be read at startup because of a disk error, the
+  saved journal is no longer overwritten. When the file can be read again, the
+  integration reloads and keeps its history.
+- After a data gap during which a region's alert was replaced by a new one, the
+  all clear no longer reports an observed duration that includes the gap.
+- A backward clock correction no longer produces a negative observed duration.
+- In a new installation, statistics start from the first data received, not from
+  when the integration was added.
+- After a restart and before new data arrive, today's and this month's shares
+  no longer count the time since the last data as covered.
+- After an all clear, the card's 24-hour strip stops showing an alert as ongoing,
+  even if the journal refresh failed. The card also no longer reloads typical
+  durations on every alert update.
 
 ## [0.17.0] - 2026-11-30
 
