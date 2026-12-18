@@ -18,7 +18,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .api.errors import TransportError
 from .const import DOMAIN, SIGNAL_MAP
-from .models import Alert, Snapshot, air_alert_levels, region_alerts
+from .models import Alert, Snapshot, air_alert_levels
 from .regions import _async_load_cache, async_get_region_tree
 
 # The tree's test region is never on a map.
@@ -46,11 +46,20 @@ def _tile_of(tree: dict[str, dict[str, Any]], region_id: str) -> str | None:
 
 def country_tiles(snap: Snapshot | None, tree: dict[str, dict[str, Any]]) -> list[dict[str, str]]:
     """Keep each top-level region independent, including cities beside oblasts."""
+    # Copies can appear under other containers. Only the declaration
+    # determines geography. Repetitions do not change the maximum level.
+    by_tile: dict[str, list[Alert]] = {}
+    if snap is not None:
+        for alerts in snap.active.values():
+            for alert in alerts:
+                top = _tile_of(tree, alert.region_id)
+                if top is not None:
+                    by_tile.setdefault(top, []).append(alert)
     tiles = []
     for tile, info in tree.items():
         if info["ancestors"] or tile in SKIP:
             continue
-        found = region_alerts(snap, tile, (), info["descendants"]) if snap is not None else []
+        found = by_tile.get(tile, [])
         level = _level(found)
         whole = _level([alert for alert in found if alert.region_id == tile])
         coverage = "none"

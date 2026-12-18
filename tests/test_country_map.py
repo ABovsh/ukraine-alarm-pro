@@ -205,3 +205,13 @@ def test_mixed_levels_preserve_the_whole_region_level(kind, level, base):
     assert tile["whole_level"] == base
     uniform = country_tiles(_snap(("14", "AIR", "Red"), ("703", "AIR", "Yellow")), FLAT)
     assert all("whole_level" not in t for t in uniform)
+
+
+def test_repeated_alert_follows_the_declaration_not_its_container():
+    snap = parse_alert_payload([{"regionId": "703", "activeAlerts": [
+        {"regionId": "14", "type": "AIR", "activeAlertLevels": [{"alertLevel": "Yellow"}]},
+        {"regionId": "31", "type": "AIR", "activeAlertLevels": [{"alertLevel": "Red"}]},
+    ]}])
+    tiles = _by_id(country_tiles(snap, FLAT))
+    assert tiles["14"] == ("yellow", "whole")
+    assert tiles["31"] == ("red", "whole")
