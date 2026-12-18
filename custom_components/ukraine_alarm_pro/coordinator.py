@@ -337,6 +337,10 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
             # Keep precise service fields for diagnostics/storage, without
             # invalidating unaffected RegionViews or notifying entities.
             self.data = snap
+            # The map distinguishes a blank feed from explicit clear records.
+            # Both have empty alert signatures. Do not notify entities.
+            if not was_stale and not snap.active and old.regions.keys() != snap.regions.keys():
+                async_dispatcher_send(self.hass, SIGNAL_MAP)
         if was_stale and not changed:
             # Regaining freshness is news even when the map is unchanged: the
             # health entities must not wait for their minute tick. HA drops
@@ -510,6 +514,7 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
         """Announce once that the data went stale; the alert state is kept."""
         before = self.history.version
         if self.is_stale:
+            async_dispatcher_send(self.hass, SIGNAL_MAP)
             self.history.mark_gap(self._regions)
             self.events.announce_stale(
                 {rid: info["name"] for rid, info in self._regions.items()},

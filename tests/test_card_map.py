@@ -11,7 +11,12 @@ connection.subscribeMessage = (cb, msg) => {
   subs.push({cb, msg});
   return window.subscribeFails ? Promise.reject(window.subscribeFails) : Promise.resolve(() => { unsubs += 1; });
 };
-window.pushMap = (tiles, own = "31", available = true) => subs.at(-1).cb({tiles, own, available});
+// Fill the rest of the country with explicit quiet records for focused examples.
+window.pushMap = (sample, own = "31", available = true) => {
+  const rest = Object.keys({...MAP_SHAPES, ...MAP_CITIES}).filter(id => !sample.some(t => t.id === id));
+  const tiles = sample.concat(rest.map(id => ({id, name:id, level:'none', coverage:'none'})));
+  subs.at(-1).cb({tiles, own, available});
+};
 undefined;
 """
 TILES = """[
@@ -19,7 +24,6 @@ TILES = """[
   {id: "22", name: "Харківська область", level: "yellow", coverage: "partial"},
   {id: "27", name: "Львівська область", level: "none", coverage: "none"},
   {id: "28", name: "Донецька область", level: "alert", coverage: "whole"},
-  {id: "777", name: "Невідомий регіон", level: "red", coverage: "whole"},
   {id: "31", name: "м. Київ", level: "none", coverage: "none"},
 ]"""
 
@@ -39,7 +43,8 @@ async def test_map_is_off_unless_picked(page):
     assert "map" not in stub["sections"]
 
 
-REGIONS = """[...c.shadowRoot.querySelectorAll('.sec.map svg g:not(.city)')].map((g) => [
+REGIONS = """[...c.shadowRoot.querySelectorAll('.sec.map svg g:not(.city)')].filter(g =>
+  !/^\\d+ ·/.test(g.querySelector('title').textContent)).map((g) => [
   g.querySelector('text').textContent, g.getAttribute('class'), g.querySelector('path').classList.contains('own')])"""
 CITY = """(() => { const g = c.shadowRoot.querySelector('.sec.map svg g.city');
   return g && [g.getAttribute('class'), Boolean(g.querySelector('.capital.own')), g.querySelector('title').textContent]; })()"""
@@ -51,7 +56,7 @@ async def test_map_subscribes_once_with_the_card_region_and_draws_the_regions(pa
         {"type": "ukraine_alarm_pro/map/subscribe", "region_id": "31"},
     ]
     await page.evaluate(f"pushMap({TILES})")
-    # Real outlines; the unknown id 777 is skipped and the own region is painted last.
+    # Real outlines; the own region is painted last.
     # The card's region is Kyiv city, so the city marker, not the oblast, is outlined.
     assert await page.evaluate(REGIONS) == [
         ["Kyiv", "red", False],
@@ -62,12 +67,12 @@ async def test_map_subscribes_once_with_the_card_region_and_draws_the_regions(pa
     # The city keeps its own state: quiet inside an oblast under alert, drawn over it.
     assert await page.evaluate(CITY) == ["city none", True, "Kyiv city · Quiet · My region"]
     assert await page.evaluate("c.shadowRoot.querySelector('.sec.map svg').lastElementChild.classList.contains('city')")
-    assert await page.evaluate("c.shadowRoot.querySelectorAll('.sec.map svg path').length") == 4
+    assert await page.evaluate("c.shadowRoot.querySelectorAll('.sec.map svg path').length") == 25
     # Every other change of state redraws, but never subscribes again.
     await page.evaluate("hass = {...hass}; c.hass = hass")
     assert await page.evaluate("subs.length") == 1
     summary = await page.evaluate("c.shadowRoot.querySelector('.sec.map .summary').textContent")
-    assert "Alerts in 3 of 5 regions" in summary
+    assert "Alerts in 3 of 29 regions" in summary
     legend = await page.evaluate("c.shadowRoot.querySelector('.sec.map .legend').textContent")
     assert "Red1" in legend.replace(" ", "")
     assert "Yellow1" in legend.replace(" ", "")
@@ -95,7 +100,7 @@ async def test_kyiv_city_under_alert_inside_a_quiet_oblast(page):
     assert await page.evaluate(REGIONS) == [["Kyiv", "none", True]]
     assert await page.evaluate(CITY) == ["city red", False, "Kyiv city · Red"]
     summary = await page.evaluate("c.shadowRoot.querySelector('.sec.map .summary').textContent")
-    assert "Alerts in 1 of 2 regions" in summary
+    assert "Alerts in 1 of 29 regions" in summary
 
 
 async def test_ukrainian_labels_and_a_quiet_country(page):
@@ -129,12 +134,13 @@ async def test_older_integration_explains_the_missing_map(page):
     assert await page.evaluate("subs.length") == 1
 
 
-async def test_stale_data_dims_the_map(page):
+async def test_stale_data_hides_the_map(page):
     await _map_card(page)
     await page.evaluate(f"pushMap({TILES})")
     await page.evaluate("""hass.states['binary_sensor.uap_data_stale'] = {...hass.states['binary_sensor.uap_data_stale'],
       state: 'on', last_updated: 'b'}; c.hass = {...hass}""")
     assert await page.evaluate("c.shadowRoot.querySelector('.sec.map').classList.contains('stale')")
+    assert await page.evaluate("c.shadowRoot.querySelector('.sec.map svg')") is None
 
 
 async def test_editor_offers_the_map_section(page):
@@ -168,6 +174,7 @@ async def test_stale_or_missing_data_never_says_no_alerts(page):
       hass.states['binary_sensor.uap_31_alert'] = {...hass.states['binary_sensor.uap_31_alert'],
       state: 'unavailable', last_updated: 'c'}; c.hass = {...hass}""")
     assert await page.evaluate("c.shadowRoot.querySelector('.sec.map').classList.contains('stale')")
+    assert await page.evaluate("c.shadowRoot.querySelector('.sec.map svg')") is None
     text = await page.evaluate("c.shadowRoot.querySelector('.sec.map').textContent")
     assert "Тривог немає" not in text
 
@@ -182,7 +189,7 @@ async def test_the_restart_note_retries_once_home_assistant_is_back(page):
     await page.clock.run_for(50)
     assert await page.evaluate("subs.length") == 2
     await page.evaluate(f"pushMap({TILES})")
-    assert await page.evaluate("c.shadowRoot.querySelectorAll('.sec.map svg g').length") == 5
+    assert await page.evaluate("c.shadowRoot.querySelectorAll('.sec.map svg g').length") == 29
 
 
 async def test_independent_city_markers_above_their_oblasts(page):
@@ -200,7 +207,7 @@ async def test_independent_city_markers_above_their_oblasts(page):
         ["Миколаїв · Quiet", "city none", False],
         ["Харків · Yellow", "city yellow", False],
     ]
-    assert "6 of 10" in await page.evaluate("c.shadowRoot.querySelector('.summary').textContent")
+    assert "6 of 29" in await page.evaluate("c.shadowRoot.querySelector('.summary').textContent")
 
 
 async def test_mixed_levels_show_both_scopes_but_count_once(page):
@@ -209,5 +216,23 @@ async def test_mixed_levels_show_both_scopes_but_count_once(page):
         coverage:'whole', whole_level:'yellow'}])""")
     assert "url(" in await page.evaluate("getComputedStyle(c.shadowRoot.querySelector('.oblast')).fill")
     text = await page.evaluate("c.shadowRoot.querySelector('.sec.map').innerText")
-    assert "1 of 1" in text
+    assert "1 of 29" in text
     assert "Yellow · Red locally" in text
+
+
+async def test_map_never_guesses_missing_or_damaged_states(page):
+    await _map_card(page)
+    await page.evaluate("""window.complete = Object.keys({...MAP_SHAPES,...MAP_CITIES}).map(id =>
+      ({id, name:id, level:'none', coverage:'none'})); pushMap(complete)""")
+    assert "No alerts" in await page.evaluate("c.shadowRoot.querySelector('.sec.map').innerText")
+    for data in [
+        "{tiles:complete}", "{tiles:[],available:true}", "{tiles:complete.slice(0,-1),available:true}",
+        "{tiles:[...complete,{id:'777',level:'red',coverage:'whole'}],available:true}",
+        "{tiles:[...complete.slice(1),complete[1]],available:true}",
+        "{tiles:[...complete.slice(1),{...complete[0],level:'future'}],available:true}",
+        "{tiles:[...complete.slice(1),{...complete[0],coverage:'whole'}],available:true}",
+    ]:
+        await page.evaluate(f"subs.at(-1).cb({data})")
+        assert await page.evaluate("!!c.shadowRoot.querySelector('.sec.map.stale')")
+        assert not await page.evaluate("c.shadowRoot.querySelector('.sec.map svg')")
+        assert "No alerts" not in await page.evaluate("c.shadowRoot.querySelector('.sec.map').textContent")

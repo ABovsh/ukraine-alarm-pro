@@ -90,9 +90,20 @@ async def _async_tree(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
 
 def _snapshot(hass: HomeAssistant) -> Snapshot | None:
     for entry in hass.config_entries.async_entries(DOMAIN):
-        if entry.state is ConfigEntryState.LOADED:
+        if entry.state is ConfigEntryState.LOADED and not entry.runtime_data.is_stale:
             return entry.runtime_data.data
     return None
+
+
+def _usable(snap: Snapshot, tree: dict[str, dict[str, Any]]) -> bool:
+    if not snap.regions:
+        return False
+    if snap.active:
+        return all(
+            alert.region_id in tree or alert.region_id in SKIP
+            for alerts in snap.active.values() for alert in alerts
+        )
+    return any(_tile_of(tree, rid) is not None for rid in snap.regions)
 
 
 @websocket_api.websocket_command({
@@ -115,8 +126,10 @@ async def _websocket_map(
     def push() -> None:
         nonlocal sent
         snap = _snapshot(hass)
-        # Without a map since the start the tiles are blank, not quiet: the
-        # card must not read them as "no alerts".
+        # Empty input and declarations outside the cached tree cannot
+        # substantiate an all-clear, even if the transport is healthy.
+        if snap is not None and not _usable(snap, tree):
+            snap = None
         payload = {"tiles": country_tiles(snap, tree), "available": snap is not None}
         if payload == sent:
             return

@@ -189,7 +189,7 @@ async def test_a_first_quiet_map_is_news_after_no_map(
     assert (await client.receive_json())["success"]
     assert (await client.receive_json())["event"]["available"] is False
     # The same blank tiles, now backed by a real all-quiet map.
-    push(_snap())
+    push(parse_alert_payload([{"regionId": "14", "activeAlerts": []}]))
     await hass.async_block_till_done()
     event = (await client.receive_json())["event"]
     assert event["available"] is True
@@ -215,3 +215,27 @@ def test_repeated_alert_follows_the_declaration_not_its_container():
     tiles = _by_id(country_tiles(snap, FLAT))
     assert tiles["14"] == ("yellow", "whole")
     assert tiles["31"] == ("red", "whole")
+
+
+async def test_map_requires_fresh_and_locatable_data(
+    hass, enable_custom_integrations, hass_ws_client, hass_storage,
+):
+    entry, push, client = await _subscribe(hass, hass_ws_client, hass_storage)
+    await client.receive_json()
+    await client.receive_json()
+    push(_snap(("14", "AIR", "Red")))
+    assert (await client.receive_json())["event"]["available"]
+    push(_snap(("88888", "AIR", "Red")))
+    assert not (await client.receive_json())["event"]["available"]
+    quiet = parse_alert_payload([{"regionId": "14", "activeAlerts": []}])
+    push(quiet)
+    assert (await client.receive_json())["event"]["available"]
+    push(_snap())
+    assert not (await client.receive_json())["event"]["available"]
+    push(quiet)
+    assert (await client.receive_json())["event"]["available"]
+    entry.runtime_data._last_push_monotonic -= 3600
+    entry.runtime_data.async_check_stale()
+    assert not (await client.receive_json())["event"]["available"]
+    push(quiet)
+    assert (await client.receive_json())["event"]["available"]

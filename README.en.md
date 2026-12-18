@@ -109,9 +109,7 @@ set their order there.
   Zaporizhzhia and Mykolaiv have separate markers and count independently of their oblasts.
   An outline identifies the card's city or oblast. A threat without a level,
   such as shelling, is red too and counted as "Other" in the legend.
-- When data is stale the map fades and the line above it says "No fresh data" instead of
-  the number of regions under alert. Before the first map after a start it says "No data
-  yet".
+- Without a fresh, complete map the card shows a notice and hides the geography and counts.
 - The integration pushes the map to the card over the WebSocket API and creates no
   entities or database writes for it. After updating to 0.19.0 the map appears once Home
   Assistant restarts.

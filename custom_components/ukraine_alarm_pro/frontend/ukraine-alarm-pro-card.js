@@ -45,6 +45,7 @@ const I18N = {
     mapLegend: { red: "Червоний", yellow: "Жовтий", alert: "Інша" },
     mapOwn: "Мій регіон", mapPart: "частина області", mapLocal: "місцями", mapKyiv: "м. Київ", mapLabel: 2,
     mapRestart: "Мапа з'явиться після перезапуску Home Assistant",
+    mapIncomplete: "Неповні дані мапи",
     mapUnavailable: "Мапа недоступна: немає списку регіонів",
     quietFor: "без тривог з",
     longest: "Найдовша",
@@ -118,6 +119,7 @@ const I18N = {
     mapLegend: { red: "Red", yellow: "Yellow", alert: "Other" },
     mapOwn: "My region", mapPart: "part of the region", mapLocal: "locally", mapKyiv: "Kyiv city", mapLabel: 3,
     mapRestart: "The map appears after Home Assistant restarts",
+    mapIncomplete: "Incomplete map data",
     mapUnavailable: "Map unavailable: no list of regions",
     quietFor: "no alerts since",
     longest: "Longest",
@@ -306,6 +308,21 @@ const MAP_SHAPES = {
   9999: "M780,632 782,629 782,622 786,624 792,624 811,633 822,633 829,636 839,647 842,647 844,644 855,644 862,651 864,663 875,669 878,668 903,703 914,710 931,704 938,690 940,691 940,696 950,701 952,700 959,691 970,688 972,691 974,689 980,691 985,690 988,693 993,692 996,700 987,700 986,705 983,706 982,710 981,720 985,727 972,732 969,736 956,732 953,738 942,739 932,729 923,727 917,728 911,734 910,737 913,739 908,740 908,746 905,743 900,745 898,749 893,751 889,762 885,762 881,758 863,762 845,771 836,790 831,790 820,803 808,808 802,806 792,806 786,803 781,797 777,798 766,789 771,786 781,784 777,783 779,776 776,768 779,761 782,759 783,753 777,734 766,727 757,731 730,711 718,711 714,715 703,713 700,707 703,701 712,695 720,690 725,690 725,687 727,684 749,672 748,667 753,671 755,670 770,660 774,661 780,656 785,658 785,653 791,651 784,649 780,650 781,647Z",
 };
 const MAP_LEVELS = ["red", "yellow", "alert"];
+
+function completeMap(tiles) {
+  const missing = new Set([...Object.keys(MAP_SHAPES), ...Object.keys(MAP_CITIES)]);
+  for (const tile of tiles) {
+    if (!missing.delete(String(tile?.id))) return false;
+    if (tile.level === "none") {
+      if (tile.coverage !== "none") return false;
+    } else if (!MAP_LEVELS.includes(tile.level) || !["whole", "partial"].includes(tile.coverage)) {
+      return false;
+    }
+    if (tile.whole_level !== undefined &&
+        (tile.coverage !== "whole" || !MAP_LEVELS.includes(tile.whole_level))) return false;
+  }
+  return missing.size === 0;
+}
 
 function mapPattern(id, base, stripe) {
   return `<pattern id="${id}" width="24" height="24" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">`
@@ -1304,9 +1321,15 @@ class UkraineAlarmProCard extends HTMLElement {
     if (!map) return "";
     if (map.error) return `<div class="sec map note" role="status">${esc(map.error === "restart" ? t.mapRestart : t.mapUnavailable)}</div>`;
     const all = Array.isArray(map.tiles) ? map.tiles : [];
+    let warning;
+    if (view.stale || view.noData) warning = t.stale;
+    else if (map.available === false) warning = t.noData;
+    else if (map.available !== true || !completeMap(all)) warning = t.mapIncomplete;
+    if (warning) {
+      return `<div class="sec map stale" role="status"><div class="summary"><b>${esc(t.mapTitle)}</b><span>${esc(warning)}</span></div></div>`;
+    }
     const tiles = all.filter((tile) => Object.hasOwn(MAP_SHAPES, tile?.id));
     const cities = all.filter((tile) => Object.hasOwn(MAP_CITIES, tile?.id));
-    if (!tiles.length) return "";
     const levelOf = (tile) => (MAP_LEVELS.includes(tile.level) ? tile.level : "none");
     const counted = [...tiles, ...cities];
     const count = (level) => counted.filter((tile) => levelOf(tile) === level).length;
@@ -1352,13 +1375,9 @@ class UkraineAlarmProCard extends HTMLElement {
     const legend = MAP_LEVELS.filter((level) => level !== "alert" || count(level))
       .map((level) => `<span><i class="${level}"></i>${esc(t.mapLegend[level])} <b>${count(level)}</b></span>`).join("")
       + (counted.some(isOwn) ? `<span><i class="own"></i>${esc(t.mapOwn)}</span>` : "");
-    // Blank tiles before the first map, or tiles from stale data, never read as "no alerts".
-    const unsure = map.available === false || view.stale || view.noData;
     let summary = esc(t.mapQuiet);
-    if (map.available === false) summary = esc(t.noData);
-    else if (view.stale || view.noData) summary = esc(t.stale);
-    else if (active) summary = `${esc(t.mapIn)} <b>${active} ${esc(t.mapOf)} ${counted.length}</b> ${esc(t.mapRegions)}`;
-    return `<div class="sec map${unsure ? " stale" : ""}"><div class="summary"><b>${esc(t.mapTitle)}</b><span>${summary}</span></div>`
+    if (active) summary = `${esc(t.mapIn)} <b>${active} ${esc(t.mapOf)} ${counted.length}</b> ${esc(t.mapRegions)}`;
+    return `<div class="sec map"><div class="summary"><b>${esc(t.mapTitle)}</b><span>${summary}</span></div>`
       + `<div class="geography"><svg viewBox="${MAP_VIEWBOX}" aria-label="${esc(t.mapTitle)}"><defs>${[...patterns.values()].join("")}</defs>${regions}${markers}</svg>`
       + `<div class="legend">${legend}</div></div>${notes.join("")}</div>`;
   }
@@ -1696,7 +1715,6 @@ const STYLE = `<style>
   .map .summary b { color: var(--primary-text-color); }
   .map .mixed { font-size: 12px; margin-top: 4px; }
   .geography { --alert: #844253; display: grid; --red: #c23644; --yellow: #f7bc42; }
-  .sec.map.stale .geography { opacity: .45; }
   .geography svg { grid-area: 1 / 1; display: block; width: 100%; }
   .geography g { fill: color-mix(in srgb, var(--primary-text-color) 7%, transparent); color: var(--uap-muted); }
   .geography g:is(.red, .alert) { fill: var(--red); color: #fff; }
