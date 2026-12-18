@@ -7,7 +7,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### ✨ Added
 
-- **Card: a Country map shows alerts across Ukraine.** Off by default, it shows red and yellow alert levels within real oblast borders, stripes where only part of an oblast is under alert, Kyiv, Kharkiv, Zaporizhzhia and Mykolaiv as separate markers, and an outline around your region.
+- **Card: a Country map shows alerts across Ukraine.** Off by default: alert levels within oblast borders, stripes for partial alerts, separate markers for Kyiv, Kharkiv, Zaporizhzhia and Mykolaiv, your region outlined.
 
 ### 🔧 Changed
 
