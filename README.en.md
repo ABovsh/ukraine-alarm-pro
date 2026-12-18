@@ -77,7 +77,7 @@ list. You can combine them, for example a list of all regions and a full card fo
 
 | Several regions and the country map | One region |
 | --- | --- |
-| <img src="docs/images/card-regions-0.19.0.png" alt="Compact list: threats under the country-wide label, a line per region with the state, duration and share of time under alert over 24 h" width="400"><br><br><img src="docs/images/card-map-0.19.0.png" alt="A card with the Country map section only: country-wide threats, a map of Ukraine with red and yellow oblasts, Kyiv marked and a legend counting the regions at each level" width="400"> | <img src="docs/images/card-full-0.19.0.png" alt="Full card: country-wide threats, status, how long alerts usually last, alert details, day strip, statistics table and the selected day on the month chart" width="400"> |
+| <img src="docs/images/card-regions-0.19.0.png" alt="Compact list: threats under the country-wide label, a line per region with the state, duration and share of time under alert over 24 h" width="400"><br><br><img src="docs/images/card-map-cities-0.19.0.png" alt="Map with four independent cities, striped partial alerts and counts by level" width="400"> | <img src="docs/images/card-full-0.19.0.png" alt="Full card: country-wide threats, status, how long alerts usually last, alert details, day strip, statistics table and the selected day on the month chart" width="400"> |
 
 The values in the screenshots are examples.
 
@@ -90,7 +90,7 @@ set their order there.
 | Alert details | level, other threats, coverage (the whole region or part of it) and reason | each of the four |
 | 24 h strip | when the alerts were over the last day, marked at hours 00, 06, 12 and 18 | — |
 | Statistics | a table with a row per period (today since local midnight, 24 h, 7 days, the current month). Columns: share of time under alert with a bar, total, count, longest and average alert. On a narrow card the type and column gaps shrink | each period; the bar, the total, count, longest and average columns; the lamp; the month chart |
-| Country map | a map of Ukraine with oblast borders: red or yellow alert level, a lighter fill when only part of the oblast is under alert, your region outlined; how many regions are under alert. Creates no entities and no database writes. Off by default | — |
+| Country map | Oblasts and four cities. Stripes indicate local alerts and an outline marks your region. The legend counts each region once at its highest level. No new entities or database records. Off by default | — |
 
 - Alert details appear only during an alert. Without the "Alert details" section the
   level is shown next to the region name.
@@ -109,7 +109,7 @@ set their order there.
   When a lower level applies throughout, the stripes show the local maximum over that base. Kyiv, Kharkiv,
   Zaporizhzhia and Mykolaiv have separate markers and count independently of their oblasts.
   An outline identifies the card's city or oblast. A threat without a level,
-  such as shelling, is red too and counted as "Other" in the legend.
+  such as shelling, is burgundy and counted as "Unrated" in the legend.
 - Without a fresh, complete map the card shows a notice and hides the geography and counts.
 - The integration pushes the map to the card over the WebSocket API and creates no
   entities or database writes for it. After updating to 0.19.0 the map appears once Home

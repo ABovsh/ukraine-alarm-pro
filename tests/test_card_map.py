@@ -76,7 +76,7 @@ async def test_map_subscribes_once_with_the_card_region_and_draws_the_regions(pa
     legend = await page.evaluate("c.shadowRoot.querySelector('.sec.map .legend').textContent")
     assert "Red1" in legend.replace(" ", "")
     assert "Yellow1" in legend.replace(" ", "")
-    assert "Other1" in legend.replace(" ", "")
+    assert "Unrated1" in legend.replace(" ", "")
     title = await page.evaluate("c.shadowRoot.querySelector('g.part path title').textContent")
     assert title == "Харківська область · Yellow · part of the region"
 
@@ -289,3 +289,17 @@ async def test_phone_labels_distinguish_the_oblast_and_fit_both_languages(page):
           });
         }""")
         assert not problems, (lang, problems)
+
+
+async def test_phone_legend_separates_threats_without_an_air_level(page):
+    await _map_card(page)
+    await page.evaluate(f"pushMap({TILES})")
+    assert await page.evaluate("""() => {
+      const root = c.shadowRoot;
+      const key = root.querySelector('.legend');
+      const color = s => getComputedStyle(key.querySelector(s)).backgroundColor;
+      const fill = s => getComputedStyle(root.querySelector('.geography g.' + s + ' path')).fill;
+      return color('.alert') !== color('.red') && color('.alert') === fill('alert')
+        && color('.red') === fill('red') && parseFloat(getComputedStyle(key).fontSize) >= 12;
+    }""")
+    assert "Unrated" in await page.evaluate("c.shadowRoot.querySelector('.legend').innerText")
