@@ -59,7 +59,7 @@ async def test_map_subscribes_once_with_the_card_region_and_draws_the_regions(pa
     # Real outlines; the own region is painted last.
     # The card's region is Kyiv city, so the city marker, not the oblast, is outlined.
     assert await page.evaluate(REGIONS) == [
-        ["Kyiv", "red", False],
+        ["Kyi", "red", False],
         ["Khar", "yellow part", False],
         ["Lviv", "none", False],
         ["Don", "alert", False],
@@ -85,7 +85,7 @@ async def test_an_oblast_own_region_outlines_the_oblast(page):
     await _map_card(page)
     await page.evaluate(f"pushMap({TILES}, '22')")
     assert await page.evaluate(REGIONS) == [
-        ["Kyiv", "red", False],
+        ["Kyi", "red", False],
         ["Lviv", "none", False],
         ["Don", "alert", False],
         ["Khar", "yellow part", True],
@@ -97,7 +97,7 @@ async def test_kyiv_city_under_alert_inside_a_quiet_oblast(page):
     await _map_card(page)
     await page.evaluate("""pushMap([{id: "14", name: "Київська область", level: "none", coverage: "none"},
       {id: "31", name: "м. Київ", level: "red", coverage: "whole"}], '14')""")
-    assert await page.evaluate(REGIONS) == [["Kyiv", "none", True]]
+    assert await page.evaluate(REGIONS) == [["Kyi", "none", True]]
     assert await page.evaluate(CITY) == ["city red", False, "Kyiv city · Red"]
     summary = await page.evaluate("c.shadowRoot.querySelector('.sec.map .summary').textContent")
     assert "Alerts in 1 of 29 regions" in summary
@@ -109,7 +109,7 @@ async def test_ukrainian_labels_and_a_quiet_country(page):
     text = await page.evaluate("c.shadowRoot.querySelector('.sec.map').textContent")
     assert "Україна зараз" in text
     assert "Тривог немає" in text
-    assert await page.evaluate("c.shadowRoot.querySelector('.sec.map svg text').textContent") == "Київ"
+    assert await page.evaluate("c.shadowRoot.querySelector('.sec.map svg text').textContent") == "Київ."
 
 
 async def test_map_unsubscribes_when_removed_or_dropped(page):
@@ -263,3 +263,29 @@ async def test_city_centres_stay_visible_on_each_background(page):
             assert width >= 9
             assert halo
             assert on_top
+
+
+async def test_phone_labels_distinguish_the_oblast_and_fit_both_languages(page):
+    await _map_card(page, "{sections:['map'], language:'uk'}")
+    await page.evaluate("pushMap([])")
+    for lang, label in [("uk", "Київ."), ("en", "Kyi")]:
+        await page.evaluate("""lang => {
+          c.setConfig({entity:'binary_sensor.uap_31_alert',sections:['map'],language:lang});
+          c.hass = {...hass}; c._render();
+        }""", lang)
+        await page.clock.run_for(50)
+        await page.evaluate("pushMap([])")
+        assert await page.evaluate("c.shadowRoot.querySelector('text.kyiv').textContent") == label
+        problems = await page.evaluate("""() => {
+          const labels = [...c.shadowRoot.querySelectorAll('.geography text')];
+          const boxes = [...labels, ...c.shadowRoot.querySelectorAll('.capital')].map(el => el.getBoundingClientRect());
+          if (labels.length !== 25) return ["missing labels"];
+          return labels.flatMap((el,i) => {
+            const a = boxes[i];
+            const bad = boxes.findIndex((b,j) => j>i &&
+              a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom);
+            if (bad >= 0 || Math.round(a.height) < 11) return [[el.textContent, a.height, labels[bad]?.textContent, bad]];
+            return [];
+          });
+        }""")
+        assert not problems, (lang, problems)

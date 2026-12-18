@@ -267,12 +267,12 @@ const MAP_LABELS = {
   3: [330, 279, "Хме", "Khm"], 4: [441, 352, "Він", "Vin"], 5: [321, 106, "Рів", "Riv"],
   8: [205, 108, "Вол", "Vol"], 9: [848, 391, "Дні", "Dni"], 10: [426, 171, "Жит", "Zhy"],
   11: [75, 385, "Зак", "Zak"], 12: [917, 510, "Зап", "Zap"], 13: [161, 350, "ІФ", "IF"],
-  14: [561, 246, "Київ", "Kyiv"], 15: [667, 398, "Кір", "Kir"], 16: [1125, 310, "Луг", "Luh"],
+  14: [558, 249, "Київ.", "Kyi"], 15: [667, 398, "Кір", "Kir"], 16: [1125, 310, "Луг", "Luh"],
   17: [649, 501, "Мик", "Myk"], 18: [547, 538, "Оде", "Ode"], 19: [777, 267, "Пол", "Pol"],
   20: [793, 137, "Сум", "Sum"], 21: [233, 295, "Тер", "Ter"], 22: [955, 283, "Хар", "Khar"],
-  23: [776, 577, "Хер", "Khe"], 24: [644, 305, "Чрк", "Chk"], 25: [658, 107, "Чер", "Chg"],
+  23: [776, 577, "Хер", "Khe"], 24: [644, 305, "Чрк", "Chk"], 25: [658, 107, "Чнг", "Chg"],
   26: [242, 413, "Чв", "Cv"], 27: [131, 249, "Льв", "Lviv"], 28: [1046, 422, "Дон", "Don"],
-  9999: [834, 712, "Крм", "Cri"],
+  9999: [834, 712, "Крим", "Cri"],
 };
 // Oblast outlines: Natural Earth 1:10m admin-1 (public domain), Lambert equal-area, simplified with shared borders.
 const MAP_VIEWBOX = "-6 -6 1212 820";
@@ -1741,11 +1741,15 @@ const STYLE = `<style>
   .geography .capital { stroke: var(--surface); stroke-width: 3; }
   .geography .capital.own { stroke: var(--primary-text-color); stroke-width: 6; }
   .geography .city.none .capital { fill: color-mix(in srgb, var(--primary-text-color) 14%, var(--surface)); }
-  .geography text { fill: currentColor; text-anchor: middle; font-size: 36px; font-weight: 600;
-    letter-spacing: -.035em; pointer-events: none; }
+  .geography text { fill: currentColor; text-anchor: middle; font-size: 40px; font-weight: 650;
+    paint-order: stroke; stroke: var(--surface); stroke-width: 5; stroke-linejoin: round;
+    letter-spacing: -.04em; pointer-events: none; }
+  .geography g:is(.red, .alert) text { stroke: var(--red); }
+  .geography g.yellow text { stroke: var(--yellow); }
+  .geography g.none text { fill: color-mix(in srgb, var(--primary-text-color) 60%, var(--uap-muted)); }
   .geography .oblast[fill] + text { fill: #fff; paint-order: stroke; stroke: #372028; stroke-width: 6; }
   .geography .part.yellow text { fill: #241802; stroke: #ffcd6c; }
-  .geography text.kyiv { font-size: 33px; }
+  .geography text.kyiv { font-size: 38px; }
   .legend i:is(.red, .alert) { background: var(--red); }
   .legend i.yellow { background: var(--yellow); }
   .map .legend { grid-area: 1 / 1; place-self: end start; display: grid; gap: 2px; margin-bottom: 3px;
