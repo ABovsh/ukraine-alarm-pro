@@ -303,3 +303,17 @@ async def test_phone_legend_separates_threats_without_an_air_level(page):
         && color('.red') === fill('red') && parseFloat(getComputedStyle(key).fontSize) >= 12;
     }""")
     assert "Unrated" in await page.evaluate("c.shadowRoot.querySelector('.legend').innerText")
+
+
+async def test_mixed_note_stays_on_one_line_on_a_phone(page):
+    await _map_card(page, "{sections:['map'], language:'uk'}")
+    await page.evaluate("""pushMap([{id:'22', name:'Харківська область', level:'red',
+        coverage:'whole', whole_level:'alert'}])""")
+    note = await page.evaluate("""() => {
+      const el = c.shadowRoot.querySelector('.map .mixed');
+      return [el.innerText, el.offsetHeight, el.scrollWidth <= el.clientWidth];
+    }""")
+    assert note[1] <= 18
+    assert note[2]
+    assert note[0] == "Харківська · Без рівня · Червоний місцями"
+    assert "Харківська область" in await page.evaluate("c.shadowRoot.querySelector('.oblast[fill] title').textContent")

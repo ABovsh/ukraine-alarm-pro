@@ -331,7 +331,7 @@ function mapPattern(id, base, stripe) {
 
 function mixedLevel(t, tile) {
   if (!MAP_LEVELS.includes(tile.whole_level) || !MAP_LEVELS.includes(tile.level)) return "";
-  return [t.mapLevel[tile.whole_level], t.mapLevel[tile.level] + " " + t.mapLocal].join(" · ");
+  return [t.mapLegend[tile.whole_level], t.mapLevel[tile.level] + " " + t.mapLocal].join(" · ");
 }
 
 // 0.12 saved a fifth section, "records" (longest and average); the statistics table carries both now, so it is dropped.
@@ -1349,7 +1349,7 @@ class UkraineAlarmProCard extends HTMLElement {
       if (!mixed) return { title, fill: "" };
       const id = `mix-${tile.whole_level}-${tile.level}`;
       patterns.set(id, mapPattern(id, tile.whole_level, tile.level));
-      notes.push(`<div class="mixed"><b>${esc(name)}</b> · ${esc(mixed)}</div>`);
+      notes.push(`<div class="mixed"><b>${esc(shortName(name))}</b> · ${esc(mixed)}</div>`);
       return { title, fill: ` fill="url(#${id})"` };
     };
     const regions = tiles.map((tile) => {
@@ -1718,7 +1718,7 @@ const STYLE = `<style>
   .map .summary { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; font-size: 13px; }
   .map .summary span { font-size: 12px; color: var(--uap-muted); }
   .map .summary b { color: var(--primary-text-color); }
-  .map .mixed { font-size: 12px; margin-top: 4px; }
+  .map .mixed { text-wrap: balance; font-size: 12px; margin-top: 4px; }
   .geography { --alert: #83435e; display: grid; --red: #c23644; --yellow: #f7bc42; }
   .geography svg { grid-area: 1 / 1; display: block; width: 100%; }
   .geography g { fill: color-mix(in srgb, var(--primary-text-color) 7%, transparent); color: var(--uap-muted); }
