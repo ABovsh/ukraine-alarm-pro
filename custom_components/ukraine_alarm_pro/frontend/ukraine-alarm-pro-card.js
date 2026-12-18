@@ -275,6 +275,7 @@ const MAP_LABELS = {
 // Oblast outlines: Natural Earth 1:10m admin-1 (public domain), Lambert equal-area, simplified with shared borders.
 const MAP_VIEWBOX = "-6 -6 1212 820";
 const MAP_KYIV = [565, 200];
+const MAP_CITY = "31";
 const MAP_SHAPES = {
   3: "M350,181 357,188 353,191 352,198 362,207 362,209 367,212 367,214 371,215 374,212 375,212 375,217 378,221 375,229 378,234 374,237 370,236 372,242 370,243 370,246 373,248 377,258 390,262 386,264 387,267 382,269 386,275 383,282 384,285 380,286 379,288 382,292 380,295 387,297 387,299 384,301 389,311 387,315 389,323 381,327 371,322 368,326 362,326 354,339 355,342 354,345 356,361 354,362 352,375 349,378 343,376 345,378 343,381 337,379 335,382 328,381 323,379 317,383 315,376 313,376 312,381 308,377 308,383 302,380 301,381 307,387 301,385 300,391 296,389 291,381 285,383 285,377 281,374 282,370 279,370 277,366 278,359 277,356 279,353 276,350 277,344 275,343 278,334 276,329 279,326 277,315 282,304 281,294 276,281 280,276 284,267 281,263 283,255 281,250 279,236 285,233 282,230 285,227 283,224 288,221 284,218 286,217 290,215 296,208 302,208 313,198 320,187 324,188 325,184 331,181 336,183 344,176 346,180Z",
   4: "M360,392 356,378 352,375 354,362 356,361 354,345 355,342 354,339 362,326 368,326 371,322 381,327 389,323 387,315 389,311 384,301 387,299 387,297 380,295 382,292 379,288 380,286 384,285 383,282 386,275 382,269 387,267 386,264 390,262 416,261 422,262 427,259 436,261 446,261 454,252 458,253 460,262 464,268 460,273 463,278 463,282 481,283 482,280 493,277 497,278 496,285 501,289 499,293 501,300 496,304 497,310 502,312 505,318 509,320 507,322 510,324 509,330 502,340 507,343 504,348 509,352 509,356 511,358 513,366 520,369 519,374 525,378 529,391 525,398 530,397 533,399 524,406 522,401 520,401 513,408 510,417 513,419 512,424 505,427 507,431 505,435 494,435 490,432 476,435 465,429 463,430 463,435 450,443 444,430 429,427 424,436 420,430 422,427 420,425 416,429 414,428 417,423 417,418 407,420 405,415 399,417 398,409 388,406 379,396 368,394 367,391Z",
@@ -1289,42 +1290,50 @@ class UkraineAlarmProCard extends HTMLElement {
     const map = this._map;
     if (!map) return "";
     if (map.error) return `<div class="sec map note" role="status">${esc(map.error === "restart" ? t.mapRestart : t.mapUnavailable)}</div>`;
-    const tiles = (Array.isArray(map.tiles) ? map.tiles : []).filter((tile) => Object.hasOwn(MAP_SHAPES, tile?.id));
+    const all = Array.isArray(map.tiles) ? map.tiles : [];
+    const tiles = all.filter((tile) => Object.hasOwn(MAP_SHAPES, tile?.id));
+    // Kyiv city is its own region: a marker with its own state, over the oblast.
+    const city = all.find((tile) => String(tile?.id) === MAP_CITY);
     if (!tiles.length) return "";
     const levelOf = (tile) => (MAP_LEVELS.includes(tile.level) ? tile.level : "none");
-    const count = (level) => tiles.filter((tile) => levelOf(tile) === level).length;
-    const active = tiles.length - count("none");
+    const counted = city ? [...tiles, city] : tiles;
+    const count = (level) => counted.filter((tile) => levelOf(tile) === level).length;
+    const active = counted.length - count("none");
     const isOwn = (tile) => String(tile.id) === String(map.own);
     // Paint the selected boundary last so neither side of it gets hidden.
     tiles.sort((a, b) => Number(isOwn(a)) - Number(isOwn(b)));
+    const title = (name, level, part, own) => esc([name, t.mapLevel[level], part && t.mapPart, own && t.mapOwn].filter(Boolean).join(" · "));
     const regions = tiles.map((tile) => {
       const label = MAP_LABELS[tile.id];
       const [x, y] = label;
       const level = levelOf(tile);
       const part = level !== "none" && tile.coverage === "partial";
-      const kyiv = String(tile.id) === "14";
-      const cityOwn = kyiv && isOwn(tile) && view.rid === "31";
       const cls = [level, part && "part"].filter(Boolean).join(" ");
-      const title = (name, own) => esc([name, t.mapLevel[level], part && t.mapPart, own && t.mapOwn].filter(Boolean).join(" · "));
-      const own = isOwn(tile) && !cityOwn;
-      const capital = cityOwn ? "capital own" : "capital";
-      const marker = kyiv ? `<circle class="${capital}" cx="${MAP_KYIV[0]}" cy="${MAP_KYIV[1]}" r="12">`
-        + `<title>${title(t.mapKyiv, cityOwn)}</title></circle>` : "";
+      const own = isOwn(tile);
       return `<g class="${cls}"><path class="oblast${own ? " own" : ""}" d="${MAP_SHAPES[tile.id]}">`
-        + `<title>${title(tile.name, own)}</title></path>${marker}`
-        + `<text x="${x}" y="${y}" dy=".34em">${esc(label[t.mapLabel])}</text></g>`;
+        + `<title>${title(tile.name, level, part, own)}</title></path>`
+        + `<text${tile.id === "14" ? ' class="kyiv"' : ""} x="${x}" y="${y}" dy=".34em">${esc(label[t.mapLabel])}</text></g>`;
     }).join("");
+    let marker = "";
+    if (city) {
+      const level = levelOf(city);
+      const part = level !== "none" && city.coverage === "partial";
+      const own = isOwn(city);
+      const cls = ["city", level, part && "part"].filter(Boolean).join(" ");
+      marker = `<g class="${cls}"><circle class="capital${own ? " own" : ""}" cx="${MAP_KYIV[0]}" cy="${MAP_KYIV[1]}" r="12">`
+        + `<title>${title(t.mapKyiv, level, part, own)}</title></circle></g>`;
+    }
     const legend = MAP_LEVELS.filter((level) => level !== "alert" || count(level))
       .map((level) => `<span><i class="${level}"></i>${esc(t.mapLegend[level])} <b>${count(level)}</b></span>`).join("")
-      + (tiles.some(isOwn) ? `<span><i class="own"></i>${esc(t.mapOwn)}</span>` : "");
+      + (counted.some(isOwn) ? `<span><i class="own"></i>${esc(t.mapOwn)}</span>` : "");
     // Blank tiles before the first map, or tiles from stale data, never read as "no alerts".
     const unsure = map.available === false || view.stale || view.noData;
     let summary = esc(t.mapQuiet);
     if (map.available === false) summary = esc(t.noData);
     else if (view.stale || view.noData) summary = esc(t.stale);
-    else if (active) summary = `${esc(t.mapIn)} <b>${active} ${esc(t.mapOf)} ${tiles.length}</b> ${esc(t.mapRegions)}`;
+    else if (active) summary = `${esc(t.mapIn)} <b>${active} ${esc(t.mapOf)} ${counted.length}</b> ${esc(t.mapRegions)}`;
     return `<div class="sec map${unsure ? " stale" : ""}"><div class="summary"><b>${esc(t.mapTitle)}</b><span>${summary}</span></div>`
-      + `<div class="geography"><svg viewBox="${MAP_VIEWBOX}" aria-label="${esc(t.mapTitle)}">${regions}</svg>`
+      + `<div class="geography"><svg viewBox="${MAP_VIEWBOX}" aria-label="${esc(t.mapTitle)}">${regions}${marker}</svg>`
       + `<div class="legend">${legend}</div></div></div>`;
   }
 
@@ -1671,11 +1680,13 @@ const STYLE = `<style>
     stroke-width: .85px; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
   .geography g:is(.red, .alert, .yellow) .oblast:not(.own) { stroke: var(--surface); stroke-width: 1px; }
   .geography .oblast.own { stroke: var(--primary-text-color); stroke-width: 2px; }
-  .geography .capital { fill: currentColor; stroke: var(--surface); stroke-width: 4; }
-  .geography .capital.own { fill: inherit; stroke: var(--primary-text-color); stroke-width: 7; r: 14; }
+  .geography g.city.none { fill: var(--surface); }
+  .geography .capital { stroke: color-mix(in srgb, var(--primary-text-color) 45%, var(--surface)); stroke-width: 4; }
+  .geography g.city:not(.none) .capital { stroke: var(--surface); }
+  .geography .capital.own, .geography g.city:not(.none) .capital.own { stroke: var(--primary-text-color); stroke-width: 7; r: 14; }
   .geography text { fill: currentColor; text-anchor: middle; font-size: 36px; font-weight: 600;
     letter-spacing: -.035em; pointer-events: none; }
-  .geography .capital + text { font-size: 33px; }
+  .geography text.kyiv { font-size: 33px; }
   .legend i:is(.red, .alert) { background: var(--red); }
   .legend i.yellow { background: var(--yellow); }
   .map .legend { grid-area: 1 / 1; place-self: end start; display: grid; gap: 2px; margin-bottom: 3px;

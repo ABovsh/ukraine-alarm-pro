@@ -22,7 +22,9 @@ from .models import Alert, Snapshot, air_alert_levels, region_alerts
 from .regions import _async_load_cache, async_get_region_tree
 
 # Cities the region tree lists beside their oblast share the oblast's tile.
-CITY_TILES = {"31": "14", "564": "12", "926": "17", "1293": "22"}
+# Kyiv city ("31") is not among them: the card draws it as its own marker,
+# so a quiet city never shows the oblast's alert, nor the other way round.
+CITY_TILES = {"564": "12", "926": "17", "1293": "22"}
 # The tree's test region is never on a map.
 SKIP = frozenset({"0"})
 

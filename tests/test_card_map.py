@@ -11,7 +11,7 @@ connection.subscribeMessage = (cb, msg) => {
   subs.push({cb, msg});
   return window.subscribeFails ? Promise.reject(window.subscribeFails) : Promise.resolve(() => { unsubs += 1; });
 };
-window.pushMap = (tiles, own = "14", available = true) => subs.at(-1).cb({tiles, own, available});
+window.pushMap = (tiles, own = "31", available = true) => subs.at(-1).cb({tiles, own, available});
 undefined;
 """
 TILES = """[
@@ -20,6 +20,7 @@ TILES = """[
   {id: "27", name: "Львівська область", level: "none", coverage: "none"},
   {id: "28", name: "Донецька область", level: "alert", coverage: "whole"},
   {id: "777", name: "Невідомий регіон", level: "red", coverage: "whole"},
+  {id: "31", name: "м. Київ", level: "none", coverage: "none"},
 ]"""
 
 
@@ -38,9 +39,10 @@ async def test_map_is_off_unless_picked(page):
     assert "map" not in stub["sections"]
 
 
-REGIONS = """[...c.shadowRoot.querySelectorAll('.sec.map svg g')].map((g) => [
-  g.querySelector('text').textContent, g.getAttribute('class'), g.querySelector('path').classList.contains('own'),
-  Boolean(g.querySelector('.capital.own'))])"""
+REGIONS = """[...c.shadowRoot.querySelectorAll('.sec.map svg g:not(.city)')].map((g) => [
+  g.querySelector('text').textContent, g.getAttribute('class'), g.querySelector('path').classList.contains('own')])"""
+CITY = """(() => { const g = c.shadowRoot.querySelector('.sec.map svg g.city');
+  return g && [g.getAttribute('class'), Boolean(g.querySelector('.capital.own')), g.querySelector('title').textContent]; })()"""
 
 
 async def test_map_subscribes_once_with_the_card_region_and_draws_the_regions(page):
@@ -52,36 +54,48 @@ async def test_map_subscribes_once_with_the_card_region_and_draws_the_regions(pa
     # Real outlines; the unknown id 777 is skipped and the own region is painted last.
     # The card's region is Kyiv city, so the city marker, not the oblast, is outlined.
     assert await page.evaluate(REGIONS) == [
-        ["Khar", "yellow part", False, False],
-        ["Lviv", "none", False, False],
-        ["Don", "alert", False, False],
-        ["Kyiv", "red", False, True],
+        ["Kyiv", "red", False],
+        ["Khar", "yellow part", False],
+        ["Lviv", "none", False],
+        ["Don", "alert", False],
     ]
+    # The city keeps its own state: quiet inside an oblast under alert, drawn over it.
+    assert await page.evaluate(CITY) == ["city none", True, "Kyiv city · Quiet · My region"]
+    assert await page.evaluate("c.shadowRoot.querySelector('.sec.map svg').lastElementChild.classList.contains('city')")
     assert await page.evaluate("c.shadowRoot.querySelectorAll('.sec.map svg path').length") == 4
     # Every other change of state redraws, but never subscribes again.
     await page.evaluate("hass = {...hass}; c.hass = hass")
     assert await page.evaluate("subs.length") == 1
     summary = await page.evaluate("c.shadowRoot.querySelector('.sec.map .summary').textContent")
-    assert "Alerts in 3 of 4 regions" in summary
+    assert "Alerts in 3 of 5 regions" in summary
     legend = await page.evaluate("c.shadowRoot.querySelector('.sec.map .legend').textContent")
     assert "Red1" in legend.replace(" ", "")
     assert "Yellow1" in legend.replace(" ", "")
     assert "Other1" in legend.replace(" ", "")
     title = await page.evaluate("c.shadowRoot.querySelector('g.part path title').textContent")
     assert title == "Харківська область · Yellow · part of the region"
-    city = await page.evaluate("c.shadowRoot.querySelector('.capital title').textContent")
-    assert city == "Kyiv city · Red · My region"
 
 
 async def test_an_oblast_own_region_outlines_the_oblast(page):
     await _map_card(page)
     await page.evaluate(f"pushMap({TILES}, '22')")
     assert await page.evaluate(REGIONS) == [
-        ["Kyiv", "red", False, False],
-        ["Lviv", "none", False, False],
-        ["Don", "alert", False, False],
-        ["Khar", "yellow part", True, False],
+        ["Kyiv", "red", False],
+        ["Lviv", "none", False],
+        ["Don", "alert", False],
+        ["Khar", "yellow part", True],
     ]
+    assert await page.evaluate(CITY) == ["city none", False, "Kyiv city · Quiet"]
+
+
+async def test_kyiv_city_under_alert_inside_a_quiet_oblast(page):
+    await _map_card(page)
+    await page.evaluate("""pushMap([{id: "14", name: "Київська область", level: "none", coverage: "none"},
+      {id: "31", name: "м. Київ", level: "red", coverage: "whole"}], '14')""")
+    assert await page.evaluate(REGIONS) == [["Kyiv", "none", True]]
+    assert await page.evaluate(CITY) == ["city red", False, "Kyiv city · Red"]
+    summary = await page.evaluate("c.shadowRoot.querySelector('.sec.map .summary').textContent")
+    assert "Alerts in 1 of 2 regions" in summary
 
 
 async def test_ukrainian_labels_and_a_quiet_country(page):
@@ -168,4 +182,4 @@ async def test_the_restart_note_retries_once_home_assistant_is_back(page):
     await page.clock.run_for(50)
     assert await page.evaluate("subs.length") == 2
     await page.evaluate(f"pushMap({TILES})")
-    assert await page.evaluate("c.shadowRoot.querySelectorAll('.sec.map svg g').length") == 4
+    assert await page.evaluate("c.shadowRoot.querySelectorAll('.sec.map svg g').length") == 5

@@ -48,14 +48,25 @@ def _by_id(tiles):
 
 
 def test_cities_share_their_oblast_tile_and_the_test_region_is_left_out():
-    tiles = country_tiles(_snap(("22", "AIR", "Red"), ("31", "AIR", "Yellow")), FLAT)
-    assert [tile["id"] for tile in tiles] == ["14", "22", "27"]
+    tiles = country_tiles(_snap(("22", "AIR", "Red"), ("1293", "AIR", "Yellow")), FLAT)
+    assert [tile["id"] for tile in tiles] == ["14", "22", "27", "31"]
     assert _by_id(tiles) == {
-        "14": ("yellow", "partial"),  # only the city: part of the oblast
+        "14": ("none", "none"),
         "22": ("red", "whole"),
         "27": ("none", "none"),
+        "31": ("none", "none"),
     }
     assert tiles[0]["name"] == "Київська область"
+
+
+def test_kyiv_city_is_its_own_tile_apart_from_the_oblast():
+    # The oblast under alert does not put the quiet city under alert, nor the other way round.
+    tiles = _by_id(country_tiles(_snap(("703", "AIR", "Red")), FLAT))
+    assert tiles["14"] == ("red", "partial")
+    assert tiles["31"] == ("none", "none")
+    tiles = _by_id(country_tiles(_snap(("31", "AIR", "Yellow")), FLAT))
+    assert tiles["14"] == ("none", "none")
+    assert tiles["31"] == ("yellow", "whole")
 
 
 def test_a_district_alert_marks_part_of_its_oblast():
@@ -145,12 +156,12 @@ async def test_a_reloaded_entry_keeps_the_subscription_current(
     assert _by_id(event["tiles"])["27"] == ("yellow", "whole")
 
 
-async def test_own_tile_of_a_city_is_its_oblast(
+async def test_own_tile_of_kyiv_city_is_the_city(
     hass, enable_custom_integrations, hass_ws_client, hass_storage,
 ):
     _, _, client = await _subscribe(hass, hass_ws_client, hass_storage, region_id="31")
     assert (await client.receive_json())["success"]
-    assert (await client.receive_json())["event"]["own"] == "14"
+    assert (await client.receive_json())["event"]["own"] == "31"
 
 
 async def test_no_region_tree_is_an_error_not_an_empty_map(
