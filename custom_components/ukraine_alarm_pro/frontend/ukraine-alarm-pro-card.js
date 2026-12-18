@@ -309,19 +309,32 @@ const MAP_SHAPES = {
 };
 const MAP_LEVELS = ["red", "yellow", "alert"];
 
-function completeMap(tiles) {
-  const missing = new Set([...Object.keys(MAP_SHAPES), ...Object.keys(MAP_CITIES)]);
-  for (const tile of tiles) {
-    if (!missing.delete(String(tile?.id))) return false;
-    if (tile.level === "none") {
-      if (tile.coverage !== "none") return false;
-    } else if (!MAP_LEVELS.includes(tile.level) || !["whole", "partial"].includes(tile.coverage)) {
-      return false;
-    }
-    if (tile.whole_level !== undefined &&
-        (tile.coverage !== "whole" || !MAP_LEVELS.includes(tile.whole_level))) return false;
+function validMapTile(tile) {
+  if (tile.name !== undefined && typeof tile.name !== "string") return false;
+  if (tile.level === "none") {
+    if (tile.coverage !== "none") return false;
+  } else if (!MAP_LEVELS.includes(tile.level) || !["whole", "partial"].includes(tile.coverage)) {
+    return false;
   }
-  return missing.size === 0;
+  return tile.whole_level === undefined ||
+    (tile.coverage === "whole" && MAP_LEVELS.includes(tile.whole_level));
+}
+
+function mapTiles(tiles) {
+  const byId = new Map();
+  for (const tile of tiles) {
+    if (typeof tile?.id !== "string" && typeof tile?.id !== "number") continue;
+    const id = String(tile.id);
+    if (!Object.hasOwn(MAP_SHAPES, id) && !Object.hasOwn(MAP_CITIES, id)) continue;
+    // Duplicate or damaged records leave this tile without a known level.
+    const valid = !byId.has(id) && validMapTile(tile);
+    const name = typeof tile.name === "string" ? tile.name : id;
+    byId.set(id, valid ? tile : { id, name });
+  }
+  for (const id of [...Object.keys(MAP_SHAPES), ...Object.keys(MAP_CITIES)]) {
+    if (!byId.has(id)) byId.set(id, { id, name: id });
+  }
+  return [...byId.values()];
 }
 
 function mapPattern(id, base, stripe) {
@@ -1320,18 +1333,19 @@ class UkraineAlarmProCard extends HTMLElement {
     const map = this._map;
     if (!map) return "";
     if (map.error) return `<div class="sec map note" role="status">${esc(map.error === "restart" ? t.mapRestart : t.mapUnavailable)}</div>`;
-    const all = Array.isArray(map.tiles) ? map.tiles : [];
     let warning;
     if (view.stale || view.noData) warning = t.stale;
     else if (map.available === false) warning = t.noData;
-    else if (map.available !== true || !completeMap(all)) warning = t.mapIncomplete;
+    else if (map.available !== true) warning = t.mapIncomplete;
     if (warning) {
       return `<div class="sec map stale" role="status"><div class="summary"><b>${esc(t.mapTitle)}</b><span>${esc(warning)}</span></div></div>`;
     }
-    const tiles = all.filter((tile) => Object.hasOwn(MAP_SHAPES, tile?.id));
-    const cities = all.filter((tile) => Object.hasOwn(MAP_CITIES, tile?.id));
-    const count = (level) => all.filter((tile) => tile.level === level).length;
-    const active = all.length - count("none");
+    const all = mapTiles(Array.isArray(map.tiles) ? map.tiles : []);
+    const tiles = all.filter((tile) => Object.hasOwn(MAP_SHAPES, tile.id));
+    const cities = all.filter((tile) => Object.hasOwn(MAP_CITIES, tile.id));
+    const valid = all.filter((tile) => tile.level !== undefined);
+    const count = (level) => valid.filter((tile) => tile.level === level).length;
+    const active = valid.length - count("none");
     const isOwn = (tile) => String(tile.id) === String(map.own);
     // Paint the selected boundary last so neither side of it gets hidden.
     tiles.sort((a, b) => Number(isOwn(a)) - Number(isOwn(b)));
@@ -1339,7 +1353,7 @@ class UkraineAlarmProCard extends HTMLElement {
     const notes = [];
     const paint = (tile, name, part, own) => {
       const mixed = mixedLevel(t, tile);
-      const status = mixed || t.mapLevel[tile.level];
+      const status = mixed || t.mapLevel[tile.level] || t.mapIncomplete;
       const title = esc([name, status, part && t.mapPart, own && t.mapOwn].filter(Boolean).join(" · "));
       if (part) {
         const id = `part-${tile.level}`;
@@ -1381,7 +1395,8 @@ class UkraineAlarmProCard extends HTMLElement {
       + (all.some(tile => tile.coverage === "partial") ? `<span><i class="part"></i>${esc(t.mapStriped)}</span>` : "")
       + (all.some(isOwn) ? `<span><i class="own"></i>${esc(t.mapOwn)}</span>` : "");
     let summary = esc(t.mapQuiet);
-    if (active) summary = `${esc(t.mapIn)} <b>${active} ${esc(t.mapOf)} ${all.length}</b> ${esc(t.mapRegions)}`;
+    if (valid.length !== all.length) summary = esc(t.mapIncomplete);
+    else if (active) summary = `${esc(t.mapIn)} <b>${active} ${esc(t.mapOf)} ${valid.length}</b> ${esc(t.mapRegions)}`;
     return `<div class="sec map"><div class="summary"><b>${esc(t.mapTitle)}</b><span>${summary}</span></div>`
       + `<div class="geography"><svg viewBox="${MAP_VIEWBOX}" aria-label="${esc(t.mapTitle)}"><defs>${[...patterns.values()].join("")}</defs>${regions}${markers}</svg>`
       + `<div class="legend">${legend}</div></div>${notes.join("")}</div>`;

@@ -217,7 +217,65 @@ def test_repeated_alert_follows_the_declaration_not_its_container():
     assert tiles["31"] == ("red", "whole")
 
 
-async def test_map_requires_fresh_and_locatable_data(
+@pytest.mark.parametrize(("container", "tile"), [("703", "14"), ("14", "14"), ("31", "31")])
+async def test_unknown_declaration_uses_its_container(
+    container, tile, hass, enable_custom_integrations, hass_ws_client, hass_storage,
+):
+    _, push, client = await _subscribe(hass, hass_ws_client, hass_storage)
+    assert (await client.receive_json())["success"]
+    await client.receive_json()
+    push(_snap(("27", "AIR", "Red")))
+    assert (await client.receive_json())["event"]["available"] is True
+    push(parse_alert_payload([
+        {"regionId": container, "activeAlerts": [
+            {"regionId": "88888", "type": "AIR", "activeAlertLevels": [{"alertLevel": "Red"}]},
+        ]},
+        {"regionId": "22", "activeAlerts": [{"type": "AIR", "activeAlertLevels": [{"alertLevel": "Yellow"}]}]},
+    ]))
+    event = (await client.receive_json())["event"]
+    assert event["available"] is True
+    tiles = _by_id(event["tiles"])
+    assert tiles[tile] == ("red", "partial")
+    assert tiles["22"] == ("yellow", "whole")
+    other = "31" if tile == "14" else "14"
+    assert tiles[other] == ("none", "none")
+
+
+async def test_unlocatable_alert_is_skipped_and_logged_once(
+    hass, enable_custom_integrations, hass_ws_client, hass_storage, caplog,
+):
+    _, push, client = await _subscribe(hass, hass_ws_client, hass_storage)
+    assert (await client.receive_json())["success"]
+    await client.receive_json()
+    push(_snap(("27", "AIR", "Red")))
+    assert (await client.receive_json())["event"]["available"] is True
+    snap = _snap(("88889", "AIR", "Red"), ("27", "AIR", "Yellow"))
+    with caplog.at_level("DEBUG", logger="custom_components.ukraine_alarm_pro.country_map"):
+        push(snap)
+        event = (await client.receive_json())["event"]
+        assert event["available"] is True
+        tiles = _by_id(event["tiles"])
+        assert tiles["27"] == ("yellow", "whole")
+        assert all(level == "none" for rid, (level, _) in tiles.items() if rid != "27")
+        country_tiles(snap, FLAT)
+        # An alert that cannot be placed anywhere is not an all-clear either.
+        push(_snap(("88889", "AIR", "Red")))
+        event = (await client.receive_json())["event"]
+        assert event["available"] is False
+    messages = [record for record in caplog.records if record.name.endswith(".country_map")
+                and "88889" in record.getMessage()]
+    assert len(messages) == 1
+    assert messages[0].levelname == "DEBUG"
+
+
+def test_test_region_declaration_is_ignored_even_in_a_known_container():
+    snap = parse_alert_payload([{"regionId": "703", "activeAlerts": [
+        {"regionId": "0", "type": "AIR", "activeAlertLevels": [{"alertLevel": "Red"}]},
+    ]}])
+    assert set(_by_id(country_tiles(snap, FLAT)).values()) == {("none", "none")}
+
+
+async def test_map_requires_fresh_nonempty_data(
     hass, enable_custom_integrations, hass_ws_client, hass_storage,
 ):
     entry, push, client = await _subscribe(hass, hass_ws_client, hass_storage)
@@ -225,9 +283,11 @@ async def test_map_requires_fresh_and_locatable_data(
     await client.receive_json()
     push(_snap(("14", "AIR", "Red")))
     assert (await client.receive_json())["event"]["available"]
-    push(_snap(("88888", "AIR", "Red")))
-    assert not (await client.receive_json())["event"]["available"]
     quiet = parse_alert_payload([{"regionId": "14", "activeAlerts": []}])
+    push(quiet)
+    assert (await client.receive_json())["event"]["available"]
+    push(parse_alert_payload([{"regionId": "88888", "activeAlerts": []}]))
+    assert not (await client.receive_json())["event"]["available"]
     push(quiet)
     assert (await client.receive_json())["event"]["available"]
     push(_snap())

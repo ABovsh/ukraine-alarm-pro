@@ -1,5 +1,6 @@
 """The card's optional country map section."""
 
+import pytest
 from test_card_browser import page as browser_page_fixture
 from test_card_next_release import _card
 
@@ -220,22 +221,82 @@ async def test_mixed_levels_show_both_scopes_but_count_once(page):
     assert "Yellow · Red locally" in text
 
 
-async def test_map_never_guesses_missing_or_damaged_states(page):
+async def test_map_requires_explicit_availability(page):
     await _map_card(page)
     await page.evaluate("""window.complete = Object.keys({...MAP_SHAPES,...MAP_CITIES}).map(id =>
       ({id, name:id, level:'none', coverage:'none'})); pushMap(complete)""")
     assert "No alerts" in await page.evaluate("c.shadowRoot.querySelector('.sec.map').innerText")
-    for data in [
-        "{tiles:complete}", "{tiles:[],available:true}", "{tiles:complete.slice(0,-1),available:true}",
-        "{tiles:[...complete,{id:'777',level:'red',coverage:'whole'}],available:true}",
-        "{tiles:[...complete.slice(1),complete[1]],available:true}",
-        "{tiles:[...complete.slice(1),{...complete[0],level:'future'}],available:true}",
-        "{tiles:[...complete.slice(1),{...complete[0],coverage:'whole'}],available:true}",
-    ]:
+    for data in ["{tiles:complete}", "{tiles:complete,available:false}"]:
         await page.evaluate(f"subs.at(-1).cb({data})")
         assert await page.evaluate("!!c.shadowRoot.querySelector('.sec.map.stale')")
         assert not await page.evaluate("c.shadowRoot.querySelector('.sec.map svg')")
         assert "No alerts" not in await page.evaluate("c.shadowRoot.querySelector('.sec.map').textContent")
+
+
+async def test_unknown_tile_is_ignored(page):
+    await _map_card(page)
+    await page.evaluate("pushMap([{id:'777', name:'Unknown', level:'red', coverage:'whole'}])")
+    assert await page.evaluate("c.shadowRoot.querySelector('.sec.map .summary span').textContent") == "No alerts"
+    await page.evaluate(f"pushMap([...{TILES}, {{id:'777', name:'Unknown', level:'red', coverage:'whole'}}])")
+    assert await page.evaluate("c.shadowRoot.querySelector('.sec.map .summary span').textContent") == "Alerts in 3 of 29 regions"
+    assert await page.evaluate("c.shadowRoot.querySelectorAll('.sec.map svg g').length") == 29
+    assert await page.evaluate("c.shadowRoot.querySelector('.legend i.red + b').textContent") == "1"
+    assert "Unknown" not in await page.evaluate("c.shadowRoot.querySelector('.sec.map').textContent")
+
+
+@pytest.mark.parametrize(("rid", "damage"), [
+    ("14", "missing"), ("31", "missing"), ("14", "level"), ("31", "coverage"),
+    ("14", "quiet_coverage"), ("14", "whole_level"), ("14", "duplicate"), ("14", "name"),
+])
+async def test_missing_or_damaged_tile_is_neutral(page, rid, damage):
+    await _map_card(page, "{ sections: ['map'], language: 'uk' }")
+    await page.evaluate("""([id, damage]) => {
+      const tiles = Object.keys({...MAP_SHAPES, ...MAP_CITIES}).filter(rid => rid !== id)
+        .map(rid => ({id: rid, name: rid, level:'none', coverage:'none'}));
+      const tile = {id, name:id, level:'red', coverage:'whole'};
+      if (damage === 'level') tiles.push({...tile, level:'future'});
+      if (damage === 'coverage') tiles.push({...tile, coverage:'none'});
+      if (damage === 'quiet_coverage') tiles.push({...tile, level:'none'});
+      if (damage === 'whole_level') tiles.push({...tile, whole_level:'future'});
+      if (damage === 'duplicate') tiles.push(tile, {...tile, level:'yellow'});
+      if (damage === 'name') tiles.push({...tile, name:{toString:null}});
+      window.incomplete = tiles;
+      subs.at(-1).cb({tiles, own:id, available:true});
+    }""", [rid, damage])
+    assert await page.evaluate("c.shadowRoot.querySelector('.sec.map .summary span').textContent") == "Неповні дані мапи"
+    assert await page.evaluate("c.shadowRoot.querySelectorAll('.sec.map svg g').length") == 29
+    for level in ["red", "yellow"]:
+        assert await page.evaluate(f"c.shadowRoot.querySelector('.legend i.{level} + b').textContent") == "0"
+
+    # Valid alerts remain visible and counted, while the incomplete summary stays.
+    await page.evaluate("""id => {
+      Object.assign(incomplete.find(t => t.id === '22'), {level:'yellow', coverage:'partial'});
+      Object.assign(incomplete.find(t => t.id === '28'), {level:'red', coverage:'whole'});
+      subs.at(-1).cb({tiles:incomplete, own:id, available:true});
+    }""", rid)
+    assert await page.evaluate("c.shadowRoot.querySelector('.sec.map .summary span').textContent") == "Неповні дані мапи"
+    assert await page.evaluate("c.shadowRoot.querySelectorAll('.sec.map svg g').length") == 29
+    assert await page.evaluate("c.shadowRoot.querySelectorAll('.sec.map svg g.none').length") == 26
+    neutral = await page.evaluate("""() => {
+      const shape = c.shadowRoot.querySelector('.geography .own');
+      return [shape.parentElement.getAttribute('class'), shape.querySelector('title').textContent,
+        getComputedStyle(shape).fill];
+    }""")
+    assert neutral[0] == ("city" if rid == "31" else "")
+    assert "Неповні дані мапи" in neutral[1]
+    assert neutral[2] == await page.evaluate("getComputedStyle(c.shadowRoot.querySelector('.geography g.none path')).fill")
+    assert await page.evaluate("c.shadowRoot.querySelectorAll('.geography g.yellow.part').length") == 1
+    assert await page.evaluate("c.shadowRoot.querySelectorAll('.geography g.red').length") == 1
+    for level in ["red", "yellow"]:
+        assert await page.evaluate(f"c.shadowRoot.querySelector('.legend i.{level} + b').textContent") == "1"
+
+
+async def test_empty_tile_payload_is_incomplete(page):
+    await _map_card(page)
+    await page.evaluate("subs.at(-1).cb({tiles:[],available:true})")
+    assert await page.evaluate("c.shadowRoot.querySelector('.sec.map .summary span').textContent") == "Incomplete map data"
+    assert await page.evaluate("c.shadowRoot.querySelectorAll('.sec.map svg g').length") == 29
+    assert not await page.evaluate("c.shadowRoot.querySelector('.geography g:is(.none, .red, .yellow, .alert)')")
 
 
 async def test_partial_coverage_uses_stripes_and_a_key(page):

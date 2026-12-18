@@ -7,6 +7,7 @@ in the recorder.
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import voluptuous as vol
@@ -20,6 +21,9 @@ from .api.errors import TransportError
 from .const import DOMAIN, SIGNAL_MAP
 from .models import Alert, Snapshot, air_alert_levels
 from .regions import _async_load_cache, async_get_region_tree
+
+_LOGGER = logging.getLogger(__name__)
+_LOGGED_UNLOCATABLE: set[str] = set()
 
 # The tree's test region is never on a map.
 SKIP = frozenset({"0"})
@@ -46,13 +50,21 @@ def _tile_of(tree: dict[str, dict[str, Any]], region_id: str) -> str | None:
 
 def country_tiles(snap: Snapshot | None, tree: dict[str, dict[str, Any]]) -> list[dict[str, str]]:
     """Keep each top-level region independent, including cities beside oblasts."""
-    # Copies can appear under other containers. Only the declaration
-    # determines geography. Repetitions do not change the maximum level.
+    # Copies normally follow their declaration. With an older cached tree,
+    # the container can still locate a newly introduced declaring region.
     by_tile: dict[str, list[Alert]] = {}
     if snap is not None:
-        for alerts in snap.active.values():
+        for container, alerts in snap.active.items():
             for alert in alerts:
                 top = _tile_of(tree, alert.region_id)
+                if alert.region_id not in tree and alert.region_id not in SKIP:
+                    top = _tile_of(tree, container)
+                    if top is None and alert.region_id not in _LOGGED_UNLOCATABLE:
+                        _LOGGED_UNLOCATABLE.add(alert.region_id)
+                        _LOGGER.debug(
+                            "Skipping map alert declared in unknown region %s under unlocatable region %s",
+                            alert.region_id, container,
+                        )
                 if top is not None:
                     by_tile.setdefault(top, []).append(alert)
     tiles = []
@@ -96,13 +108,8 @@ def _snapshot(hass: HomeAssistant) -> Snapshot | None:
 
 
 def _usable(snap: Snapshot, tree: dict[str, dict[str, Any]]) -> bool:
-    if not snap.regions:
-        return False
-    if snap.active:
-        return all(
-            alert.region_id in tree or alert.region_id in SKIP
-            for alerts in snap.active.values() for alert in alerts
-        )
+    # Every region with an alert is in `regions`: if none of them can be
+    # placed, the map would read as quiet while an alert is live.
     return any(_tile_of(tree, rid) is not None for rid in snap.regions)
 
 
@@ -126,8 +133,8 @@ async def _websocket_map(
     def push() -> None:
         nonlocal sent
         snap = _snapshot(hass)
-        # Empty input and declarations outside the cached tree cannot
-        # substantiate an all-clear, even if the transport is healthy.
+        # An empty snapshot or a quiet snapshot without any known tiles
+        # cannot substantiate an all-clear.
         if snap is not None and not _usable(snap, tree):
             snap = None
         payload = {"tiles": country_tiles(snap, tree), "available": snap is not None}
