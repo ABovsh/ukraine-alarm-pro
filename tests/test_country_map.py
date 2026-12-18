@@ -194,3 +194,14 @@ async def test_a_first_quiet_map_is_news_after_no_map(
     event = (await client.receive_json())["event"]
     assert event["available"] is True
     assert set(_by_id(event["tiles"]).values()) == {("none", "none")}
+
+
+@pytest.mark.parametrize(("kind", "level", "base"), [("AIR", "Yellow", "yellow"), ("ARTILLERY", None, "alert")])
+def test_mixed_levels_preserve_the_whole_region_level(kind, level, base):
+    tiles = country_tiles(_snap(("14", kind, level), ("703", "AIR", "Red")), FLAT)
+    tile = next(t for t in tiles if t["id"] == "14")
+    assert tile["coverage"] == "whole"
+    assert tile["level"] == "red"
+    assert tile["whole_level"] == base
+    uniform = country_tiles(_snap(("14", "AIR", "Red"), ("703", "AIR", "Yellow")), FLAT)
+    assert all("whole_level" not in t for t in uniform)

@@ -201,3 +201,13 @@ async def test_independent_city_markers_above_their_oblasts(page):
         ["Харків · Yellow", "city yellow", False],
     ]
     assert "6 of 10" in await page.evaluate("c.shadowRoot.querySelector('.summary').textContent")
+
+
+async def test_mixed_levels_show_both_scopes_but_count_once(page):
+    await _map_card(page)
+    await page.evaluate("""pushMap([{id:'14', name:'Київська область', level:'red',
+        coverage:'whole', whole_level:'yellow'}])""")
+    assert "url(" in await page.evaluate("getComputedStyle(c.shadowRoot.querySelector('.oblast')).fill")
+    text = await page.evaluate("c.shadowRoot.querySelector('.sec.map').innerText")
+    assert "1 of 1" in text
+    assert "Yellow · Red locally" in text

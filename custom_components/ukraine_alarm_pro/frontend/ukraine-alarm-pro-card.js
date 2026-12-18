@@ -43,7 +43,7 @@ const I18N = {
     mapTitle: "Україна зараз", mapIn: "Тривога у", mapOf: "з", mapRegions: "регіонів", mapQuiet: "Тривог немає",
     mapLevel: { red: "Червоний", yellow: "Жовтий", alert: "Інша загроза", none: "Тихо" },
     mapLegend: { red: "Червоний", yellow: "Жовтий", alert: "Інша" },
-    mapOwn: "Мій регіон", mapPart: "частина області", mapKyiv: "м. Київ", mapLabel: 2,
+    mapOwn: "Мій регіон", mapPart: "частина області", mapLocal: "місцями", mapKyiv: "м. Київ", mapLabel: 2,
     mapRestart: "Мапа з'явиться після перезапуску Home Assistant",
     mapUnavailable: "Мапа недоступна: немає списку регіонів",
     quietFor: "без тривог з",
@@ -116,7 +116,7 @@ const I18N = {
     mapTitle: "Ukraine now", mapIn: "Alerts in", mapOf: "of", mapRegions: "regions", mapQuiet: "No alerts",
     mapLevel: { red: "Red", yellow: "Yellow", alert: "Other threat", none: "Quiet" },
     mapLegend: { red: "Red", yellow: "Yellow", alert: "Other" },
-    mapOwn: "My region", mapPart: "part of the region", mapKyiv: "Kyiv city", mapLabel: 3,
+    mapOwn: "My region", mapPart: "part of the region", mapLocal: "locally", mapKyiv: "Kyiv city", mapLabel: 3,
     mapRestart: "The map appears after Home Assistant restarts",
     mapUnavailable: "Map unavailable: no list of regions",
     quietFor: "no alerts since",
@@ -306,6 +306,17 @@ const MAP_SHAPES = {
   9999: "M780,632 782,629 782,622 786,624 792,624 811,633 822,633 829,636 839,647 842,647 844,644 855,644 862,651 864,663 875,669 878,668 903,703 914,710 931,704 938,690 940,691 940,696 950,701 952,700 959,691 970,688 972,691 974,689 980,691 985,690 988,693 993,692 996,700 987,700 986,705 983,706 982,710 981,720 985,727 972,732 969,736 956,732 953,738 942,739 932,729 923,727 917,728 911,734 910,737 913,739 908,740 908,746 905,743 900,745 898,749 893,751 889,762 885,762 881,758 863,762 845,771 836,790 831,790 820,803 808,808 802,806 792,806 786,803 781,797 777,798 766,789 771,786 781,784 777,783 779,776 776,768 779,761 782,759 783,753 777,734 766,727 757,731 730,711 718,711 714,715 703,713 700,707 703,701 712,695 720,690 725,690 725,687 727,684 749,672 748,667 753,671 755,670 770,660 774,661 780,656 785,658 785,653 791,651 784,649 780,650 781,647Z",
 };
 const MAP_LEVELS = ["red", "yellow", "alert"];
+
+function mapPattern(id, base, stripe) {
+  return `<pattern id="${id}" width="24" height="24" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">`
+    + `<rect width="25" height="25" fill="var(--${base})"/><rect width="9" height="25" fill="var(--${stripe})"/></pattern>`;
+}
+
+function mixedLevel(t, tile) {
+  if (!MAP_LEVELS.includes(tile.whole_level) || !MAP_LEVELS.includes(tile.level)) return "";
+  return [t.mapLevel[tile.whole_level], t.mapLevel[tile.level] + " " + t.mapLocal].join(" · ");
+}
+
 // 0.12 saved a fifth section, "records" (longest and average); the statistics table carries both now, so it is dropped.
 const RETIRED_SECTIONS = ["records"];
 // What each section is made of. `hide: [section.item]` drops an item; the ids are part of saved configs.
@@ -1303,7 +1314,18 @@ class UkraineAlarmProCard extends HTMLElement {
     const isOwn = (tile) => String(tile.id) === String(map.own);
     // Paint the selected boundary last so neither side of it gets hidden.
     tiles.sort((a, b) => Number(isOwn(a)) - Number(isOwn(b)));
-    const title = (name, level, part, own) => esc([name, t.mapLevel[level], part && t.mapPart, own && t.mapOwn].filter(Boolean).join(" · "));
+    const patterns = new Map();
+    const notes = [];
+    const paint = (tile, name, part, own) => {
+      const mixed = mixedLevel(t, tile);
+      const status = mixed || t.mapLevel[levelOf(tile)];
+      const title = esc([name, status, part && t.mapPart, own && t.mapOwn].filter(Boolean).join(" · "));
+      if (!mixed) return { title, fill: "" };
+      const id = `mix-${tile.whole_level}-${tile.level}`;
+      patterns.set(id, mapPattern(id, tile.whole_level, tile.level));
+      notes.push(`<div class="mixed"><b>${esc(name)}</b> · ${esc(mixed)}</div>`);
+      return { title, fill: ` fill="url(#${id})"` };
+    };
     const regions = tiles.map((tile) => {
       const label = MAP_LABELS[tile.id];
       const [x, y] = label;
@@ -1311,8 +1333,9 @@ class UkraineAlarmProCard extends HTMLElement {
       const part = level !== "none" && tile.coverage === "partial";
       const cls = [level, part && "part"].filter(Boolean).join(" ");
       const own = isOwn(tile);
-      return `<g class="${cls}"><path class="oblast${own ? " own" : ""}" d="${MAP_SHAPES[tile.id]}">`
-        + `<title>${title(tile.name, level, part, own)}</title></path>`
+      const { title, fill } = paint(tile, tile.name, part, own);
+      return `<g class="${cls}"><path${fill} class="oblast${own ? " own" : ""}" d="${MAP_SHAPES[tile.id]}">`
+        + `<title>${title}</title></path>`
         + `<text${tile.id === "14" ? ' class="kyiv"' : ""} x="${x}" y="${y}" dy=".34em">${esc(label[t.mapLabel])}</text></g>`;
     }).join("");
     const markers = cities.map((city) => {
@@ -1322,8 +1345,9 @@ class UkraineAlarmProCard extends HTMLElement {
       const part = level !== "none" && city.coverage === "partial";
       const own = isOwn(city);
       const cls = ["city", level, part && "part"].filter(Boolean).join(" ");
-      return `<g class="${cls}"><circle class="capital${own ? " own" : ""}" cx="${x}" cy="${y}" r="12">`
-        + `<title>${title(name, level, part, own)}</title></circle></g>`;
+      const { title, fill } = paint(city, name, part, own);
+      return `<g class="${cls}"><circle${fill} class="capital${own ? " own" : ""}" cx="${x}" cy="${y}" r="12">`
+        + `<title>${title}</title></circle></g>`;
     }).join("");
     const legend = MAP_LEVELS.filter((level) => level !== "alert" || count(level))
       .map((level) => `<span><i class="${level}"></i>${esc(t.mapLegend[level])} <b>${count(level)}</b></span>`).join("")
@@ -1335,8 +1359,8 @@ class UkraineAlarmProCard extends HTMLElement {
     else if (view.stale || view.noData) summary = esc(t.stale);
     else if (active) summary = `${esc(t.mapIn)} <b>${active} ${esc(t.mapOf)} ${counted.length}</b> ${esc(t.mapRegions)}`;
     return `<div class="sec map${unsure ? " stale" : ""}"><div class="summary"><b>${esc(t.mapTitle)}</b><span>${summary}</span></div>`
-      + `<div class="geography"><svg viewBox="${MAP_VIEWBOX}" aria-label="${esc(t.mapTitle)}">${regions}${markers}</svg>`
-      + `<div class="legend">${legend}</div></div></div>`;
+      + `<div class="geography"><svg viewBox="${MAP_VIEWBOX}" aria-label="${esc(t.mapTitle)}"><defs>${[...patterns.values()].join("")}</defs>${regions}${markers}</svg>`
+      + `<div class="legend">${legend}</div></div>${notes.join("")}</div>`;
   }
 
   _journalHtml(section, t, view) {
@@ -1670,7 +1694,8 @@ const STYLE = `<style>
   .map .summary { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; font-size: 13px; }
   .map .summary span { font-size: 12px; color: var(--uap-muted); }
   .map .summary b { color: var(--primary-text-color); }
-  .geography { display: grid; --red: #c23644; --yellow: #f7bc42; }
+  .map .mixed { font-size: 12px; margin-top: 4px; }
+  .geography { --alert: #844253; display: grid; --red: #c23644; --yellow: #f7bc42; }
   .sec.map.stale .geography { opacity: .45; }
   .geography svg { grid-area: 1 / 1; display: block; width: 100%; }
   .geography g { fill: color-mix(in srgb, var(--primary-text-color) 7%, transparent); color: var(--uap-muted); }
@@ -1688,6 +1713,7 @@ const STYLE = `<style>
   .geography .capital.own, .geography g.city:not(.none) .capital.own { stroke: var(--primary-text-color); stroke-width: 7; r: 14; }
   .geography text { fill: currentColor; text-anchor: middle; font-size: 36px; font-weight: 600;
     letter-spacing: -.035em; pointer-events: none; }
+  .geography .oblast[fill] + text { fill: #fff; paint-order: stroke; stroke: #372028; stroke-width: 6; }
   .geography text.kyiv { font-size: 33px; }
   .legend i:is(.red, .alert) { background: var(--red); }
   .legend i.yellow { background: var(--yellow); }

@@ -51,15 +51,22 @@ def country_tiles(snap: Snapshot | None, tree: dict[str, dict[str, Any]]) -> lis
         if info["ancestors"] or tile in SKIP:
             continue
         found = region_alerts(snap, tile, (), info["descendants"]) if snap is not None else []
+        level = _level(found)
+        whole = _level([alert for alert in found if alert.region_id == tile])
         coverage = "none"
         if found:
-            coverage = "whole" if any(alert.region_id == tile for alert in found) else "partial"
-        tiles.append({
+            coverage = "whole" if whole != "none" else "partial"
+        item = {
             "id": tile,
             "name": info["name"],
-            "level": _level(found),
+            "level": level,
             "coverage": coverage,
-        })
+        }
+        # Coverage describes any threat. A higher local level must not
+        # overwrite the level declared for the whole region on the map.
+        if whole != "none" and whole != level:
+            item["whole_level"] = whole
+        tiles.append(item)
     return sorted(tiles, key=lambda tile: (len(tile["id"]), tile["id"]))
 
 
