@@ -1374,7 +1374,8 @@ class UkraineAlarmProCard extends HTMLElement {
       const own = isOwn(city);
       const cls = ["city", level, part && "part"].filter(Boolean).join(" ");
       const { title, fill } = paint(city, name, part, own);
-      return `<g class="${cls}"><circle${fill} class="capital${own ? " own" : ""}" cx="${x}" cy="${y}" r="12">`
+      return `<g class="${cls}">`
+        + `<circle class="halo" cx="${x}" cy="${y}" r="21"/><circle${fill} class="capital${own ? " own" : ""}" cx="${x}" cy="${y}" r="18">`
         + `<title>${title}</title></circle></g>`;
     }).join("");
     const legend = MAP_LEVELS.filter((level) => level !== "alert" || count(level))
@@ -1736,9 +1737,10 @@ const STYLE = `<style>
   .geography g:is(.red, .alert, .yellow) .oblast:not(.own) { stroke: var(--surface); stroke-width: 1px; }
   .geography .oblast.own { stroke: var(--primary-text-color); stroke-width: 2px; }
   .geography g.city.none { fill: var(--surface); }
-  .geography .capital { stroke: color-mix(in srgb, var(--primary-text-color) 45%, var(--surface)); stroke-width: 4; }
-  .geography g.city:not(.none) .capital { stroke: var(--surface); }
-  .geography .capital.own, .geography g.city:not(.none) .capital.own { stroke: var(--primary-text-color); stroke-width: 7; r: 14; }
+  .geography .halo { fill: var(--surface); stroke: var(--primary-text-color); stroke-width: 2; }
+  .geography .capital { stroke: var(--surface); stroke-width: 3; }
+  .geography .capital.own { stroke: var(--primary-text-color); stroke-width: 6; }
+  .geography .city.none .capital { fill: color-mix(in srgb, var(--primary-text-color) 14%, var(--surface)); }
   .geography text { fill: currentColor; text-anchor: middle; font-size: 36px; font-weight: 600;
     letter-spacing: -.035em; pointer-events: none; }
   .geography .oblast[fill] + text { fill: #fff; paint-order: stroke; stroke: #372028; stroke-width: 6; }

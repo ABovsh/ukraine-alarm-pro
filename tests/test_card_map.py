@@ -246,3 +246,20 @@ async def test_partial_coverage_uses_stripes_and_a_key(page):
     await page.evaluate("pushMap([])")
     assert not await page.evaluate("c.shadowRoot.querySelector('.legend .part')")
     assert await page.evaluate("c.shadowRoot.querySelector('pattern')") is None
+
+
+async def test_city_centres_stay_visible_on_each_background(page):
+    await _map_card(page)
+    for level in ["none", "yellow", "red"]:
+        await page.evaluate("""level => pushMap(['31','14'].map(id => ({
+          id, level, name:id, coverage:level==='none'?'none':'whole'
+        })), '14')""", level)
+        markers = await page.evaluate("""[...c.shadowRoot.querySelectorAll('g.city')].map(g => [
+          g.querySelector('.capital').getBoundingClientRect().width,
+          !!g.querySelector('.halo'), g.lastElementChild.classList.contains('capital')
+        ])""")
+        assert len(markers) == 4
+        for width, halo, on_top in markers:
+            assert width >= 9
+            assert halo
+            assert on_top
