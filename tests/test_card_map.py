@@ -183,3 +183,21 @@ async def test_the_restart_note_retries_once_home_assistant_is_back(page):
     assert await page.evaluate("subs.length") == 2
     await page.evaluate(f"pushMap({TILES})")
     assert await page.evaluate("c.shadowRoot.querySelectorAll('.sec.map svg g').length") == 5
+
+
+async def test_independent_city_markers_above_their_oblasts(page):
+    await _map_card(page)
+    await page.evaluate(f"""pushMap([...{TILES},
+      {{id:'12', level:'none', coverage:'none'}}, {{id:'17', level:'red', coverage:'whole'}},
+      {{id:'564', name:'Запоріжжя', level:'red', coverage:'whole'}},
+      {{id:'926', name:'Миколаїв', level:'none', coverage:'none'}},
+      {{id:'1293', name:'Харків', level:'yellow', coverage:'whole'}}], '564')""")
+    cities = await page.evaluate("""[...c.shadowRoot.querySelectorAll('g.city')].map(g =>
+      [g.querySelector('title').textContent, g.getAttribute('class'), !!g.querySelector('.own')])""")
+    assert cities == [
+        ["Kyiv city · Quiet", "city none", False],
+        ["Запоріжжя · Red · My region", "city red", True],
+        ["Миколаїв · Quiet", "city none", False],
+        ["Харків · Yellow", "city yellow", False],
+    ]
+    assert "6 of 10" in await page.evaluate("c.shadowRoot.querySelector('.summary').textContent")

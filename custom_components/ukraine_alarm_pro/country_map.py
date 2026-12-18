@@ -21,10 +21,6 @@ from .const import DOMAIN, SIGNAL_MAP
 from .models import Alert, Snapshot, air_alert_levels, region_alerts
 from .regions import _async_load_cache, async_get_region_tree
 
-# Cities the region tree lists beside their oblast share the oblast's tile.
-# Kyiv city ("31") is not among them: the card draws it as its own marker,
-# so a quiet city never shows the oblast's alert, nor the other way round.
-CITY_TILES = {"564": "12", "926": "17", "1293": "22"}
 # The tree's test region is never on a map.
 SKIP = frozenset({"0"})
 
@@ -45,31 +41,22 @@ def _tile_of(tree: dict[str, dict[str, Any]], region_id: str) -> str | None:
     if info is None:
         return None
     top = info["ancestors"][-1] if info["ancestors"] else region_id
-    tile = CITY_TILES.get(top, top)
-    return tile if tile in tree and tile not in SKIP else None
+    return top if top in tree and top not in SKIP else None
 
 
 def country_tiles(snap: Snapshot | None, tree: dict[str, dict[str, Any]]) -> list[dict[str, str]]:
-    """One tile per oblast: the highest air level and whether all of it is covered."""
-    members: dict[str, list[str]] = {}
-    for rid, info in tree.items():
-        if info["ancestors"] or rid in SKIP:
-            continue
-        tile = _tile_of(tree, rid)
-        if tile is not None:
-            members.setdefault(tile, []).append(rid)
+    """Keep each top-level region independent, including cities beside oblasts."""
     tiles = []
-    for tile, rids in members.items():
-        found: list[Alert] = []
-        if snap is not None:
-            for rid in rids:
-                found += region_alerts(snap, rid, (), tree[rid]["descendants"])
+    for tile, info in tree.items():
+        if info["ancestors"] or tile in SKIP:
+            continue
+        found = region_alerts(snap, tile, (), info["descendants"]) if snap is not None else []
         coverage = "none"
         if found:
             coverage = "whole" if any(alert.region_id == tile for alert in found) else "partial"
         tiles.append({
             "id": tile,
-            "name": tree[tile]["name"],
+            "name": info["name"],
             "level": _level(found),
             "coverage": coverage,
         })

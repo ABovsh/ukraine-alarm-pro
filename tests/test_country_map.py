@@ -25,6 +25,10 @@ TREE = {"states": [
     {"regionId": "22", "regionName": "Харківська область", "regionChildIds": [
         {"regionId": "1112", "regionName": "Ізюмський район"}]},
     {"regionId": "1293", "regionName": "м. Харків та Харківська територіальна громада"},
+    {"regionId": "12", "regionName": "Запорізька область"},
+    {"regionId": "564", "regionName": "м. Запоріжжя"},
+    {"regionId": "17", "regionName": "Миколаївська область"},
+    {"regionId": "926", "regionName": "м. Миколаїв"},
     {"regionId": "27", "regionName": "Львівська область"},
     {"regionId": "0", "regionName": "Тестовий регіон"},
 ]}
@@ -47,16 +51,15 @@ def _by_id(tiles):
     return {tile["id"]: (tile["level"], tile["coverage"]) for tile in tiles}
 
 
-def test_cities_share_their_oblast_tile_and_the_test_region_is_left_out():
-    tiles = country_tiles(_snap(("22", "AIR", "Red"), ("1293", "AIR", "Yellow")), FLAT)
-    assert [tile["id"] for tile in tiles] == ["14", "22", "27", "31"]
-    assert _by_id(tiles) == {
-        "14": ("none", "none"),
-        "22": ("red", "whole"),
-        "27": ("none", "none"),
-        "31": ("none", "none"),
-    }
-    assert tiles[0]["name"] == "Київська область"
+@pytest.mark.parametrize(("city", "oblast"), [("564", "12"), ("926", "17"), ("1293", "22")])
+def test_top_level_cities_never_share_an_oblast_alert(city, oblast):
+    tiles = _by_id(country_tiles(_snap((city, "AIR", "Yellow")), FLAT))
+    assert set(tiles) == {"12", "14", "17", "22", "27", "31", "564", "926", "1293"}
+    assert tiles[city] == ("yellow", "whole")
+    assert tiles[oblast] == ("none", "none")
+    tiles = _by_id(country_tiles(_snap((oblast, "AIR", "Red")), FLAT))
+    assert tiles[city] == ("none", "none")
+    assert tiles[oblast] == ("red", "whole")
 
 
 def test_kyiv_city_is_its_own_tile_apart_from_the_oblast():
@@ -75,9 +78,10 @@ def test_a_district_alert_marks_part_of_its_oblast():
     assert tiles["22"] == ("alert", "partial")
 
 
-def test_the_city_of_a_merged_oblast_counts_too():
+def test_city_and_district_levels_are_independent():
     tiles = _by_id(country_tiles(_snap(("1293", "AIR", "Red"), ("1112", "AIR", "Yellow")), FLAT))
-    assert tiles["22"] == ("red", "partial")
+    assert tiles["22"] == ("yellow", "partial")
+    assert tiles["1293"] == ("red", "whole")
 
 
 def test_the_highest_air_level_wins_and_an_oblast_wide_alert_covers_it_all():
@@ -156,12 +160,13 @@ async def test_a_reloaded_entry_keeps_the_subscription_current(
     assert _by_id(event["tiles"])["27"] == ("yellow", "whole")
 
 
-async def test_own_tile_of_kyiv_city_is_the_city(
-    hass, enable_custom_integrations, hass_ws_client, hass_storage,
+@pytest.mark.parametrize("city", ["31", "564", "926", "1293"])
+async def test_own_tile_of_city_is_the_city(
+    city, hass, enable_custom_integrations, hass_ws_client, hass_storage,
 ):
-    _, _, client = await _subscribe(hass, hass_ws_client, hass_storage, region_id="31")
+    _, _, client = await _subscribe(hass, hass_ws_client, hass_storage, region_id=city)
     assert (await client.receive_json())["success"]
-    assert (await client.receive_json())["event"]["own"] == "31"
+    assert (await client.receive_json())["event"]["own"] == city
 
 
 async def test_no_region_tree_is_an_error_not_an_empty_map(

@@ -105,9 +105,9 @@ set their order there.
   update time in red. An active alert on stale data gets a separate warning.
 - During an alert the card is tinted in the level's colour.
 - The country map is a separate section, off by default. An oblast is filled red or yellow
-  by its alert level, lighter when only part of the oblast is under alert. The oblast of
-  the card's region is outlined, and for Kyiv city its dot on the map. The cities of Kyiv,
-  Kharkiv, Zaporizhzhia and Mykolaiv count towards their oblasts. A threat without a level,
+  by its alert level, lighter when only part of the oblast is under alert. Kyiv, Kharkiv,
+  Zaporizhzhia and Mykolaiv have separate markers and count independently of their oblasts.
+  An outline identifies the card's city or oblast. A threat without a level,
   such as shelling, is red too and counted as "Other" in the legend.
 - When data is stale the map fades and the line above it says "No fresh data" instead of
   the number of regions under alert. Before the first map after a start it says "No data
