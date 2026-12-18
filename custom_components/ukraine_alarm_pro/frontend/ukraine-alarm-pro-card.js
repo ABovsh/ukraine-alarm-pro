@@ -43,7 +43,7 @@ const I18N = {
     mapTitle: "Україна зараз", mapIn: "Тривога у", mapOf: "з", mapRegions: "регіонів", mapQuiet: "Тривог немає",
     mapLevel: { red: "Червоний", yellow: "Жовтий", alert: "Інша загроза", none: "Тихо" },
     mapLegend: { red: "Червоний", yellow: "Жовтий", alert: "Інша" },
-    mapOwn: "Мій регіон", mapPart: "частина області", mapLocal: "місцями", mapKyiv: "м. Київ", mapLabel: 2,
+    mapOwn: "Мій регіон", mapStriped: "Частково", mapPart: "частина регіону", mapLocal: "місцями", mapKyiv: "м. Київ", mapLabel: 2,
     mapRestart: "Мапа з'явиться після перезапуску Home Assistant",
     mapIncomplete: "Неповні дані мапи",
     mapUnavailable: "Мапа недоступна: немає списку регіонів",
@@ -117,7 +117,7 @@ const I18N = {
     mapTitle: "Ukraine now", mapIn: "Alerts in", mapOf: "of", mapRegions: "regions", mapQuiet: "No alerts",
     mapLevel: { red: "Red", yellow: "Yellow", alert: "Other threat", none: "Quiet" },
     mapLegend: { red: "Red", yellow: "Yellow", alert: "Other" },
-    mapOwn: "My region", mapPart: "part of the region", mapLocal: "locally", mapKyiv: "Kyiv city", mapLabel: 3,
+    mapOwn: "My region", mapStriped: "Partial", mapPart: "part of the region", mapLocal: "locally", mapKyiv: "Kyiv city", mapLabel: 3,
     mapRestart: "The map appears after Home Assistant restarts",
     mapIncomplete: "Incomplete map data",
     mapUnavailable: "Map unavailable: no list of regions",
@@ -1343,6 +1343,11 @@ class UkraineAlarmProCard extends HTMLElement {
       const mixed = mixedLevel(t, tile);
       const status = mixed || t.mapLevel[levelOf(tile)];
       const title = esc([name, status, part && t.mapPart, own && t.mapOwn].filter(Boolean).join(" · "));
+      if (part) {
+        const id = `part-${tile.level}`;
+        patterns.set(id, mapPattern(id, id, tile.level));
+        return { title, fill: ` fill="url(#${id})"` };
+      }
       if (!mixed) return { title, fill: "" };
       const id = `mix-${tile.whole_level}-${tile.level}`;
       patterns.set(id, mapPattern(id, tile.whole_level, tile.level));
@@ -1374,6 +1379,7 @@ class UkraineAlarmProCard extends HTMLElement {
     }).join("");
     const legend = MAP_LEVELS.filter((level) => level !== "alert" || count(level))
       .map((level) => `<span><i class="${level}"></i>${esc(t.mapLegend[level])} <b>${count(level)}</b></span>`).join("")
+      + (counted.some(tile => tile.coverage === "partial") ? `<span><i class="part"></i>${esc(t.mapStriped)}</span>` : "")
       + (counted.some(isOwn) ? `<span><i class="own"></i>${esc(t.mapOwn)}</span>` : "");
     let summary = esc(t.mapQuiet);
     if (active) summary = `${esc(t.mapIn)} <b>${active} ${esc(t.mapOf)} ${counted.length}</b> ${esc(t.mapRegions)}`;
@@ -1719,8 +1725,12 @@ const STYLE = `<style>
   .geography g { fill: color-mix(in srgb, var(--primary-text-color) 7%, transparent); color: var(--uap-muted); }
   .geography g:is(.red, .alert) { fill: var(--red); color: #fff; }
   .geography g.yellow { fill: var(--yellow); color: #422900; }
-  .geography g.part:is(.red, .alert) { fill: color-mix(in srgb, var(--red) 45%, transparent); color: var(--primary-text-color); }
-  .geography g.part.yellow { fill: color-mix(in srgb, var(--yellow) 42%, transparent); color: var(--primary-text-color); }
+  .geography {
+    --part-red: color-mix(in srgb, var(--red) 40%, var(--surface));
+    --part-yellow: color-mix(in srgb, var(--yellow) 38%, var(--surface));
+    --part-alert: color-mix(in srgb, var(--alert) 40%, var(--surface));
+  }
+  .legend i.part { background: repeating-linear-gradient(125deg, var(--uap-line) 0 3px, currentColor 3px 5px); }
   .geography .oblast { stroke: color-mix(in srgb, var(--primary-text-color) 33%, var(--surface));
     stroke-width: .85px; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
   .geography g:is(.red, .alert, .yellow) .oblast:not(.own) { stroke: var(--surface); stroke-width: 1px; }
@@ -1732,6 +1742,7 @@ const STYLE = `<style>
   .geography text { fill: currentColor; text-anchor: middle; font-size: 36px; font-weight: 600;
     letter-spacing: -.035em; pointer-events: none; }
   .geography .oblast[fill] + text { fill: #fff; paint-order: stroke; stroke: #372028; stroke-width: 6; }
+  .geography .part.yellow text { fill: #241802; stroke: #ffcd6c; }
   .geography text.kyiv { font-size: 33px; }
   .legend i:is(.red, .alert) { background: var(--red); }
   .legend i.yellow { background: var(--yellow); }

@@ -236,3 +236,13 @@ async def test_map_never_guesses_missing_or_damaged_states(page):
         assert await page.evaluate("!!c.shadowRoot.querySelector('.sec.map.stale')")
         assert not await page.evaluate("c.shadowRoot.querySelector('.sec.map svg')")
         assert "No alerts" not in await page.evaluate("c.shadowRoot.querySelector('.sec.map').textContent")
+
+
+async def test_partial_coverage_uses_stripes_and_a_key(page):
+    await _map_card(page)
+    await page.evaluate(f"pushMap({TILES})")
+    assert "url(" in await page.evaluate("getComputedStyle(c.shadowRoot.querySelector('.part path')).fill")
+    assert "Partial" in await page.evaluate("c.shadowRoot.querySelector('.legend').innerText")
+    await page.evaluate("pushMap([])")
+    assert not await page.evaluate("c.shadowRoot.querySelector('.legend .part')")
+    assert await page.evaluate("c.shadowRoot.querySelector('pattern')") is None
