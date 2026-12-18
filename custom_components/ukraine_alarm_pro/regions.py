@@ -16,16 +16,19 @@ from typing import Any
 import aiohttp
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .api.errors import TransportError
 from .api.poll import DEFAULT_BASE_URL
-from .const import DOMAIN
+from .const import DOMAIN, SIGNAL_MAP
 
 _LOGGER = logging.getLogger(__name__)
 
 REGION_CACHE_KEY = f"{DOMAIN}.regions"
+# The validated tree for open maps, shared across entry reloads until HA restarts.
+REGION_TREE_KEY = f"{DOMAIN}.region_tree"
 REGION_CACHE_VERSION = 1
 REGION_CACHE_SCHEMA = 1
 # Refresh cadence of the copy, not an alert freshness limit or a poll option.
@@ -150,6 +153,8 @@ async def async_get_region_tree(
             "tree": tree,
         }
     )
+    hass.data[REGION_TREE_KEY] = flat
+    async_dispatcher_send(hass, SIGNAL_MAP)
     return flat, None
 
 

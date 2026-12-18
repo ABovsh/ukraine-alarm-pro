@@ -1335,7 +1335,7 @@ class UkraineAlarmProCard extends HTMLElement {
     if (map.error) return `<div class="sec map note" role="status">${esc(map.error === "restart" ? t.mapRestart : t.mapUnavailable)}</div>`;
     let warning;
     if (view.stale || view.noData) warning = t.stale;
-    else if (map.available === false) warning = t.noData;
+    else if (map.available === false) warning = map.incomplete === true ? t.mapIncomplete : t.noData;
     else if (map.available !== true) warning = t.mapIncomplete;
     if (warning) {
       return `<div class="sec map stale" role="status"><div class="summary"><b>${esc(t.mapTitle)}</b><span>${esc(warning)}</span></div></div>`;
@@ -1395,7 +1395,7 @@ class UkraineAlarmProCard extends HTMLElement {
       + (all.some(tile => tile.coverage === "partial") ? `<span><i class="part"></i>${esc(t.mapStriped)}</span>` : "")
       + (all.some(isOwn) ? `<span><i class="own"></i>${esc(t.mapOwn)}</span>` : "");
     let summary = esc(t.mapQuiet);
-    if (valid.length !== all.length) summary = esc(t.mapIncomplete);
+    if (map.incomplete === true || valid.length !== all.length) summary = esc(t.mapIncomplete);
     else if (active) summary = `${esc(t.mapIn)} <b>${active} ${esc(t.mapOf)} ${valid.length}</b> ${esc(t.mapRegions)}`;
     return `<div class="sec map"><div class="summary"><b>${esc(t.mapTitle)}</b><span>${summary}</span></div>`
       + `<div class="geography"><svg viewBox="${MAP_VIEWBOX}" aria-label="${esc(t.mapTitle)}"><defs>${[...patterns.values()].join("")}</defs>${regions}${markers}</svg>`

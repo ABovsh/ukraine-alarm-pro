@@ -337,9 +337,9 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
             # Keep precise service fields for diagnostics/storage, without
             # invalidating unaffected RegionViews or notifying entities.
             self.data = snap
-            # The map distinguishes a blank feed from explicit clear records.
-            # Both have empty alert signatures. Do not notify entities.
-            if not was_stale and not snap.active and old.regions.keys() != snap.regions.keys():
+            # Explicit clear records can change map availability even when
+            # the active declarations are unchanged. Do not notify entities.
+            if not was_stale and old.regions.keys() != snap.regions.keys():
                 async_dispatcher_send(self.hass, SIGNAL_MAP)
         if was_stale and not changed:
             # Regaining freshness is news even when the map is unchanged: the

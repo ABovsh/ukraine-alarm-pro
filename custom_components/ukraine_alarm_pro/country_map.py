@@ -18,9 +18,9 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .api.errors import TransportError
-from .const import DOMAIN, SIGNAL_MAP
+from .const import CONF_REGIONS, DOMAIN, SIGNAL_MAP
 from .models import Alert, Snapshot, air_alert_levels
-from .regions import _async_load_cache, async_get_region_tree
+from .regions import REGION_TREE_KEY, _async_load_cache, async_get_region_tree
 
 _LOGGER = logging.getLogger(__name__)
 _LOGGED_UNLOCATABLE: set[str] = set()
@@ -42,31 +42,39 @@ def _level(found: list[Alert]) -> str:
 
 def _tile_of(tree: dict[str, dict[str, Any]], region_id: str) -> str | None:
     info = tree.get(region_id)
-    if info is None:
+    if info is None or region_id in SKIP:
         return None
     top = info["ancestors"][-1] if info["ancestors"] else region_id
     return top if top in tree and top not in SKIP else None
 
 
-def country_tiles(snap: Snapshot | None, tree: dict[str, dict[str, Any]]) -> list[dict[str, str]]:
-    """Keep each top-level region independent, including cities beside oblasts."""
+def country_payload(snap: Snapshot | None, tree: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """Place alerts and determine map availability in the same pass."""
     # Copies normally follow their declaration. With an older cached tree,
     # the container can still locate a newly introduced declaring region.
     by_tile: dict[str, list[Alert]] = {}
+    available = False
+    incomplete = False
     if snap is not None:
-        for container, alerts in snap.active.items():
+        for container, alerts in snap.regions.items():
+            container_tile = _tile_of(tree, container)
+            if not alerts and container_tile is not None:
+                available = True
             for alert in alerts:
-                top = _tile_of(tree, alert.region_id)
-                if alert.region_id not in tree and alert.region_id not in SKIP:
-                    top = _tile_of(tree, container)
-                    if top is None and alert.region_id not in _LOGGED_UNLOCATABLE:
+                if alert.region_id in SKIP:
+                    continue
+                top = _tile_of(tree, alert.region_id) or container_tile
+                if top is None:
+                    incomplete = True
+                    if alert.region_id not in _LOGGED_UNLOCATABLE:
                         _LOGGED_UNLOCATABLE.add(alert.region_id)
                         _LOGGER.debug(
                             "Skipping map alert declared in unknown region %s under unlocatable region %s",
                             alert.region_id, container,
                         )
-                if top is not None:
-                    by_tile.setdefault(top, []).append(alert)
+                    continue
+                by_tile.setdefault(top, []).append(alert)
+                available = True
     tiles = []
     for tile, info in tree.items():
         if info["ancestors"] or tile in SKIP:
@@ -88,16 +96,37 @@ def country_tiles(snap: Snapshot | None, tree: dict[str, dict[str, Any]]) -> lis
         if whole != "none" and whole != level:
             item["whole_level"] = whole
         tiles.append(item)
-    return sorted(tiles, key=lambda tile: (len(tile["id"]), tile["id"]))
+    payload = {
+        "tiles": sorted(tiles, key=lambda tile: (len(tile["id"]), tile["id"])),
+        "available": available,
+    }
+    if incomplete:
+        payload["incomplete"] = True
+    return payload
 
 
-async def _async_tree(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
+async def _async_ensure_tree(hass: HomeAssistant) -> None:
     """The saved tree first: a page load must not wait for the network."""
+    if REGION_TREE_KEY in hass.data:
+        return
     cached = await _async_load_cache(hass)
     if cached is not None:
-        return cached[0]
-    flat, _ = await async_get_region_tree(hass)
-    return flat
+        hass.data.setdefault(REGION_TREE_KEY, cached[0])
+    elif REGION_TREE_KEY not in hass.data:
+        flat, _ = await async_get_region_tree(hass)
+        hass.data.setdefault(REGION_TREE_KEY, flat)
+
+
+def _tree_with_monitored_regions(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
+    """Use stored ancestry only for missing monitored regions with an existing tile."""
+    tree = hass.data[REGION_TREE_KEY]
+    missing = {}
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        for rid, info in entry.data.get(CONF_REGIONS, {}).items():
+            ancestors = info.get("ancestors")
+            if rid not in tree and ancestors and _tile_of(tree, ancestors[-1]) == ancestors[-1]:
+                missing[rid] = info
+    return {**tree, **missing}
 
 
 def _snapshot(hass: HomeAssistant) -> Snapshot | None:
@@ -105,12 +134,6 @@ def _snapshot(hass: HomeAssistant) -> Snapshot | None:
         if entry.state is ConfigEntryState.LOADED and not entry.runtime_data.is_stale:
             return entry.runtime_data.data
     return None
-
-
-def _usable(snap: Snapshot, tree: dict[str, dict[str, Any]]) -> bool:
-    # Every region with an alert is in `regions`: if none of them can be
-    # placed, the map would read as quiet while an alert is live.
-    return any(_tile_of(tree, rid) is not None for rid in snap.regions)
 
 
 @websocket_api.websocket_command({
@@ -122,26 +145,22 @@ async def _websocket_map(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     try:
-        tree = await _async_tree(hass)
+        await _async_ensure_tree(hass)
     except TransportError:
         connection.send_error(msg["id"], "region_tree_unavailable", "The region tree is unavailable")
         return
-    own = _tile_of(tree, msg["region_id"]) if "region_id" in msg else None
     sent: dict[str, Any] | None = None
 
     @callback
     def push() -> None:
         nonlocal sent
-        snap = _snapshot(hass)
-        # An empty snapshot or a quiet snapshot without any known tiles
-        # cannot substantiate an all-clear.
-        if snap is not None and not _usable(snap, tree):
-            snap = None
-        payload = {"tiles": country_tiles(snap, tree), "available": snap is not None}
+        tree = _tree_with_monitored_regions(hass)
+        payload = country_payload(_snapshot(hass), tree)
+        payload["own"] = _tile_of(tree, msg["region_id"]) if "region_id" in msg else None
         if payload == sent:
             return
         sent = payload
-        connection.send_message(websocket_api.event_message(msg["id"], {**payload, "own": own}))
+        connection.send_message(websocket_api.event_message(msg["id"], payload))
 
     connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_MAP, push)
     connection.send_result(msg["id"])

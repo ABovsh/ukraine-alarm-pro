@@ -13,10 +13,10 @@ connection.subscribeMessage = (cb, msg) => {
   return window.subscribeFails ? Promise.reject(window.subscribeFails) : Promise.resolve(() => { unsubs += 1; });
 };
 // Fill the rest of the country with explicit quiet records for focused examples.
-window.pushMap = (sample, own = "31", available = true) => {
+window.pushMap = (sample, own = "31", available = true, incomplete = undefined) => {
   const rest = Object.keys({...MAP_SHAPES, ...MAP_CITIES}).filter(id => !sample.some(t => t.id === id));
   const tiles = sample.concat(rest.map(id => ({id, name:id, level:'none', coverage:'none'})));
-  subs.at(-1).cb({tiles, own, available});
+  subs.at(-1).cb({tiles, own, available, incomplete});
 };
 undefined;
 """
@@ -152,6 +152,36 @@ async def test_editor_offers_the_map_section(page):
 
 
 QUIET = """[{id: "14", name: "Київська область", level: "none", coverage: "none"}]"""
+
+
+@pytest.mark.parametrize(("language", "warning", "quiet", "active"), [
+    ("uk", "Неповні дані мапи", "Тривог немає", "Тривога у 3 з 29 регіонів"),
+    ("en", "Incomplete map data", "No alerts", "Alerts in 3 of 29 regions"),
+])
+async def test_unplaced_alert_shows_incomplete_summary(page, language, warning, quiet, active):
+    await _map_card(page, f"{{ sections: ['map'], language: '{language}' }}")
+    summary = "c.shadowRoot.querySelector('.sec.map .summary span').textContent"
+    await page.evaluate(f"pushMap({QUIET})")
+    assert await page.evaluate(summary) == quiet
+
+    # All 29 tiles are present, but the server cannot place an active alert.
+    await page.evaluate(f"pushMap({QUIET}, '14', true, true)")
+    assert await page.evaluate(summary) == warning
+    assert await page.evaluate("c.shadowRoot.querySelectorAll('.geography g').length") == 29
+    await page.evaluate(f"pushMap({TILES}, '31', true, true)")
+    assert await page.evaluate(summary) == warning
+    assert await page.evaluate("c.shadowRoot.querySelectorAll('.geography g.red').length") == 1
+    assert await page.evaluate("c.shadowRoot.querySelectorAll('.geography g.yellow.part').length") == 1
+
+    await page.evaluate(f"pushMap({QUIET}, '14', false, true)")
+    assert await page.evaluate(summary) == warning
+    assert await page.evaluate("c.shadowRoot.querySelector('.sec.map svg')") is None
+
+    # The flag disappears when all alerts can be placed.
+    await page.evaluate(f"pushMap({TILES})")
+    assert await page.evaluate(summary) == active
+    await page.evaluate(f"pushMap({QUIET})")
+    assert await page.evaluate(summary) == quiet
 
 
 async def test_no_map_since_the_start_is_not_a_quiet_country(page):
