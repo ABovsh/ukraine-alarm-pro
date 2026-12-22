@@ -104,7 +104,9 @@ class OfficialPollTransport(PollTransport):
     def _parse(self, payload: Any) -> Snapshot:
         if not isinstance(payload, dict):
             raise ValueError(f"unrecognized map snapshot: {type(payload).__name__}")  # noqa: TRY004
-        return parse_alert_payload({"alerts": payload.get("alerts")})
+        return parse_alert_payload(
+            {"alerts": payload.get("alerts"), "actionIndex": payload.get("actionIndex")}
+        )
 
 
 class ChainedPollTransport:

@@ -242,6 +242,9 @@ class Snapshot:
     country: dict[str, CountryThreat] | None = None
     # A flight can be visible before its launch flag is available in this frame.
     mig_launch_known: bool = True
+    # The official feed's number of the last change on the map; it only grows.
+    # None: no number (the proxy, a restored map). Not part of the content.
+    order: int | None = field(default=None, compare=False)
 
     @property
     def active_region_count(self) -> int:
@@ -307,6 +310,15 @@ def _parse_alert(raw: Any, container: str, *, where: str) -> Alert:
     )
 
 
+def _parse_order(raw: Any) -> int | None:
+    """The map's order number; damage here must never cost the alert map."""
+    index = raw.get("actionIndex") if isinstance(raw, dict) else None
+    number = index.get("lastActionIndex") if isinstance(index, dict) else None
+    if isinstance(number, bool) or not isinstance(number, int) or number <= 0:
+        return None
+    return number
+
+
 def parse_alert_payload(raw: dict[str, Any] | list[dict[str, Any]]) -> Snapshot:
     """Normalize a WS publication ({"alerts": [...]}) or poll response ([...]).
 
@@ -357,6 +369,7 @@ def parse_alert_payload(raw: dict[str, Any] | list[dict[str, Any]]) -> Snapshot:
         mig=mig,
         country=parse_country(raw),
         mig_launch_known=mig_launch_known,
+        order=_parse_order(raw),
     )
 
 

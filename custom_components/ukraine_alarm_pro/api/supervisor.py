@@ -49,6 +49,11 @@ DEFAULT_SEED_RETRY_MAX = 300.0
 # the server recycling an idle socket (2 h token TTL), not a broken transport.
 DEFAULT_HEALTHY_SESSION = 120.0
 
+# How long an accepted map keeps an older one out. It has to outlast the caches
+# in front of the HTTP map, and must end: a server that starts counting again
+# would otherwise freeze the map.
+OLDER_MAP_GUARD_SECONDS = 120.0
+
 TaskFactory = Callable[[Coroutine[Any, Any, None], str], "asyncio.Task[None]"]
 
 
@@ -122,6 +127,9 @@ class TransportSupervisor:
         # Local receipt order, bumped for every accepted snapshot — identical
         # ones included. It orders our own awaits, not the provider's data.
         self.snapshot_revision = 0
+        # The provider's number of the last accepted map that had one, and when.
+        self._order: int | None = None
+        self._order_at = 0.0
         # When the WebSocket published (HTTP answers excluded), for the
         # cross-check threshold; and whether a selected region is under alert.
         self._ws_times: deque[float] = deque(maxlen=200)
@@ -143,10 +151,30 @@ class TransportSupervisor:
             self._resync_task = None
         self.snapshot_revision += 1
         self._last_success = time.monotonic()
+        if snap.order is not None:
+            self._order = snap.order
+            self._order_at = self._last_success
         self._last_snap = snap
         self.snapshot_source = source
         if self._listener is not None:
             self._listener(snap)
+
+    def _is_older(self, snap: Snapshot) -> bool:
+        """The provider numbered this map before the one accepted a moment ago.
+
+        The number is the time of the last change, not of the answer: a cache
+        a few seconds old can be hours behind by number. So the guard runs on
+        our own clock, from when the newer map was last accepted.
+        """
+        if (
+            snap.order is None
+            or self._order is None
+            or snap.order >= self._order
+            or time.monotonic() - self._order_at >= OLDER_MAP_GUARD_SECONDS
+        ):
+            return False
+        _LOGGER.debug("Discarded an alert map older than the current one")
+        return True
 
     def _emit_if_current(self, snap: Snapshot, revision: int) -> bool:
         """Accept an HTTP answer only if nothing newer arrived while it was out.
@@ -157,6 +185,8 @@ class TransportSupervisor:
         """
         if not self._running or revision != self.snapshot_revision:
             _LOGGER.debug("Discarded an HTTP snapshot superseded while in flight")
+            return False
+        if self._is_older(snap):
             return False
         self._emit(snap, source=self.poll_source)
         return True
@@ -339,7 +369,8 @@ class TransportSupervisor:
 
     def _accept_ws(self, snap: Snapshot) -> None:
         self._ws_times.append(time.monotonic())
-        self._emit(snap)
+        if not self._is_older(snap):
+            self._emit(snap)
 
     def cross_check_after(self, now: float) -> float:
         """Silence before a cross-check: shorter while a selected region is under alert."""
@@ -480,7 +511,8 @@ class TransportSupervisor:
                 _LOGGER.debug("Watchdog cross-check superseded by a newer push")
                 continue
             if snap is not None:
-                self._emit_if_current(snap, revision)
+                if not self._emit_if_current(snap, revision):
+                    continue
                 if previous is not None and snap.signature == previous.signature:
                     _LOGGER.debug(
                         "No alert data for %.0fs, but the feed agrees with the "
