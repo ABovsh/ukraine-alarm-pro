@@ -8,7 +8,9 @@ in the recorder.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import replace
+from datetime import datetime, timedelta
 from typing import Any
 
 import voluptuous as vol
@@ -17,10 +19,19 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.util import dt as dt_util
 
 from .api.errors import TransportError
 from .const import CONF_REGIONS, DOMAIN, SIGNAL_MAP
-from .models import Alert, Snapshot, air_alert_levels, fully_covered
+from .models import (
+    Alert,
+    Snapshot,
+    air_alert_levels,
+    declared_at,
+    fully_covered,
+    region_alerts,
+)
+from .neighbours import NEIGHBOURS
 from .regions import REGION_TREE_KEY, async_get_region_tree, async_load_saved_tree
 
 _LOGGER = logging.getLogger(__name__)
@@ -28,6 +39,8 @@ _LOGGED_UNLOCATABLE: set[str] = set()
 
 # The tree's test region is never on a map.
 SKIP = frozenset({"0"})
+# Front-line districts stay under artillery alerts for months: no news to anyone.
+NEARBY_MAX_AGE = timedelta(hours=24)
 
 
 def _level(found: list[Alert]) -> str:
@@ -167,6 +180,42 @@ def country_payload(snap: Snapshot | None, tree: dict[str, dict[str, Any]]) -> d
     return payload
 
 
+def _around(tree: dict[str, dict[str, Any]], region_id: str | None) -> set[str]:
+    """The districts next to a region; below a district, the rest of it too."""
+    info = tree.get(region_id) if region_id is not None else None
+    if info is None:
+        return set()
+    if region_id in NEIGHBOURS:
+        return set(NEIGHBOURS[region_id])
+    for rid in info["ancestors"]:
+        if rid in NEIGHBOURS:
+            return {rid, *NEIGHBOURS[rid]}
+    inside = set(info["descendants"]) & NEIGHBOURS.keys()
+    return {other for rid in inside for other in NEIGHBOURS[rid]} - inside
+
+
+def nearby_payload(
+    snap: Snapshot | None, tree: dict[str, dict[str, Any]], region_id: str | None, now: datetime
+) -> dict[str, Any]:
+    """Alerts in the districts around a region, the newest first."""
+    found = []
+    for rid in _around(tree, region_id) & tree.keys() if snap is not None else ():
+        info = tree[rid]
+        alerts = [
+            (declared, alert)
+            for alert in region_alerts(snap, rid, info["ancestors"], info["descendants"])
+            if (declared := declared_at(alert)) is None or now - declared <= NEARBY_MAX_AGE
+        ]
+        if alerts:
+            since = min((declared for declared, _ in alerts if declared), default=None)
+            found.append((since, rid, _level([alert for _, alert in alerts])))
+    found.sort(key=lambda item: (item[0] is None, -item[0].timestamp() if item[0] else 0, item[1]))
+    return {"nearby": [
+        {"id": rid, "name": tree[rid]["name"], "level": level, "since": since and since.isoformat()}
+        for since, rid, level in found
+    ]}
+
+
 async def _async_ensure_tree(hass: HomeAssistant) -> None:
     """The saved tree first: a page load must not wait for the network."""
     if not await async_load_saved_tree(hass):
@@ -193,14 +242,13 @@ def _snapshot(hass: HomeAssistant) -> Snapshot | None:
     return None
 
 
-@websocket_api.websocket_command({
-    vol.Required("type"): f"{DOMAIN}/map/subscribe",
-    vol.Optional("region_id"): cv.string,
-})
-@websocket_api.async_response
-async def _websocket_map(
-    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+async def _async_subscribe(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    compute: Callable[[dict[str, dict[str, Any]]], dict[str, Any]],
 ) -> None:
+    """Send the payload now and after every map change that alters it."""
     try:
         await _async_ensure_tree(hass)
     except TransportError:
@@ -211,9 +259,7 @@ async def _websocket_map(
     @callback
     def push() -> None:
         nonlocal sent
-        tree = _tree_with_monitored_regions(hass)
-        payload = country_payload(_snapshot(hass), tree)
-        payload.update(_own(tree, msg.get("region_id")))
+        payload = compute(_tree_with_monitored_regions(hass))
         if payload == sent:
             return
         sent = payload
@@ -224,7 +270,32 @@ async def _websocket_map(
     push()
 
 
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/map/subscribe",
+    vol.Optional("region_id"): cv.string,
+})
+@websocket_api.async_response
+async def _websocket_map(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    await _async_subscribe(hass, connection, msg, lambda tree: {
+        **country_payload(_snapshot(hass), tree), **_own(tree, msg.get("region_id"))})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/nearby/subscribe",
+    vol.Required("region_id"): cv.string,
+})
+@websocket_api.async_response
+async def _websocket_nearby(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    await _async_subscribe(hass, connection, msg, lambda tree: nearby_payload(
+        _snapshot(hass), tree, msg["region_id"], dt_util.utcnow()))
+
+
 @callback
 def async_register_map(hass: HomeAssistant) -> None:
-    """Register the map subscription command."""
+    """Register the card's map and nearby subscriptions."""
     websocket_api.async_register_command(hass, _websocket_map)
+    websocket_api.async_register_command(hass, _websocket_nearby)

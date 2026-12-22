@@ -9,6 +9,8 @@ page = browser_page_fixture
 SUBSCRIBE = """
 window.subs = []; window.unsubs = 0;
 connection.subscribeMessage = (cb, msg) => {
+  // The alerts-nearby line has its own subscription and its own tests.
+  if (!msg.type.endsWith('/map/subscribe')) return Promise.resolve(() => {});
   subs.push({cb, msg});
   return window.subscribeFails ? Promise.reject(window.subscribeFails) : Promise.resolve(() => { unsubs += 1; });
 };

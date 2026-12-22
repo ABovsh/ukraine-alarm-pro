@@ -92,6 +92,8 @@ async def test_a_0_15_0_store_reports_what_0_15_0_reported(hass: HomeAssistant):
         # v0.18 adds only_gaps to each period.
         for period in report["calendar"].values():
             assert isinstance(period.pop("only_gaps"), bool)
+        # v0.20 adds the estimate of the remaining time.
+        assert report["typical"] is None or report["typical"].pop("remaining")
         assert report == expected[region_id]
     origins = [ep["start_origin"] for ep in history.history("31", 50)]
     assert origins.count("history") == 14
@@ -114,7 +116,7 @@ async def test_saving_drops_only_the_import_bookkeeping(hass: HomeAssistant):
     assert saved["official_since"] == _stored()["official_since"]
     reloaded, _ = await _load(hass, FakeStore(saved))
     expected = _expected()
-    assert reloaded.typical("31") == expected["31"]["typical"]
+    assert reloaded.typical("31").items() >= expected["31"]["typical"].items()
     assert reloaded.summary("31", 7)["coverage_start"] == expected["31"]["coverage_start"]
 
 

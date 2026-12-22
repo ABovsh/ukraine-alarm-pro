@@ -209,4 +209,5 @@ async def test_editor_sets_tap_and_hold_actions(page):
     labels = await page.evaluate("""(() => { ed.querySelector('[data-expand=status]').click();
       return [...ed.querySelectorAll('.items label')].map((l) => l.textContent); })()""")
     assert "Country-wide threats" in labels
-    assert "Usual length" in labels
+    assert "Likely time left" in labels
+    assert "Alert nearby" in labels

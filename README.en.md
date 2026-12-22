@@ -77,7 +77,7 @@ list. You can combine them, for example a list of all regions and a full card fo
 
 | Several regions and the country map | One region |
 | --- | --- |
-| <img src="docs/images/card-regions-0.19.0.png" alt="Compact list: threats under the country-wide label, a line per region with the state, duration and share of time under alert over 24 h" width="400"><br><br><img src="docs/images/card-map-districts-0.20.0.png" alt="Map with the raions under alert, four independent cities and counts by level" width="400"> | <img src="docs/images/card-full-0.19.0.png" alt="Full card: country-wide threats, status, how long alerts usually last, alert details, day strip, statistics table and the selected day on the month chart" width="400"> |
+| <img src="docs/images/card-regions-0.19.0.png" alt="Compact list: threats under the country-wide label, a line per region with the state, duration and share of time under alert over 24 h" width="400"><br><br><img src="docs/images/card-map-districts-0.20.0.png" alt="Map with the raions under alert, four independent cities and counts by level" width="400"> | <img src="docs/images/card-full-0.20.0.png" alt="Full card: country-wide threats, status, how much longer the alert may last, alert details, day strip, statistics table and the selected day on the month chart" width="400"><br><br><img src="docs/images/card-nearby-0.20.0.png" alt="Card of a quiet region with the Alert nearby line: neighbouring raions and how long their alerts have lasted" width="400"> |
 
 The values in the screenshots are examples.
 
@@ -86,7 +86,7 @@ set their order there.
 
 | Section | What it shows | Items you can hide |
 | --- | --- | --- |
-| Status | region name, alert or quiet, how long the alert has lasted or how long since the all clear, and during an alert how long alerts in this region usually last | duration, update time, usual length, country-wide threats |
+| Status | region name, alert or quiet, how long the alert has lasted or how long since the all clear, when quiet, the neighbouring raions under alert, and during an alert how much longer it may last | duration, update time, "Alert nearby", "Likely time left", country-wide threats |
 | Alert details | level, other threats, coverage (the whole region or part of it) and reason | each of the four |
 | 24 h strip | when the alerts were over the last day, marked at hours 00, 06, 12 and 18 | — |
 | Statistics | a table with a row per period (today since local midnight, 24 h, 7 days, the current month). Columns: share of time under alert with a bar, total, count, longest and average alert. On a narrow card the type and column gaps shrink | each period; the bar, the total, count, longest and average columns; the lamp; the month chart |
@@ -96,11 +96,19 @@ set their order there.
   level is shown next to the region name.
 - The map's reason, such as "Ракетна загроза (червоний рівень)", goes into the level
   label: "Ракетна загроза · red". It gets a line of its own only when the level label is hidden.
-- "Usually ~33 min" at the end of the bar: the median length of the region's finished
-  alerts over 90 days. The bar shows only during an alert and with at least 10 alerts in
-  the journal. It shows how long the current alert has run. Its marks are the median and
-  the length one in four alerts exceeds. Both values and the number of days are in the
-  bar's tooltip.
+- "Alert nearby" appears when your region is quiet and a neighbouring raion is under
+  alert. The line names up to three, the newest alerts first; the tooltip has the full
+  list. Neighbouring raions are the ones that share a border. For a hromada the rest of
+  its own raion counts too, for an oblast the raions just outside it. Alerts that have
+  lasted more than a day are left out. The line does not mean your region will be next.
+- "Probably 10 min – 1 h 50 min more" at the end of the bar: the card takes the region's
+  finished alerts of the last 90 days that lasted at least as long as the current one.
+  Half of them ended within this range. The dark part of the bar is how long the alert has
+  run, the light part is the upper limit. It is an estimate from past alerts, not a
+  forecast of the all clear.
+- With fewer than 10 alerts that long in the journal, the card says "Longer than usual" or
+  "Usually ~33 min" (the median). With fewer than 10 finished alerts in total there is no
+  bar.
 - When data is stale the card says "No fresh data", not "All quiet", and shows the
   update time in red. An active alert on stale data gets a separate warning.
 - During an alert the card is tinted in the level's colour.
@@ -112,9 +120,9 @@ set their order there.
   An outline identifies the card's raion, oblast or city. A threat without a level,
   such as shelling, is burgundy and counted as "Unrated" in the legend.
 - Without a fresh, complete map the card shows a notice and hides the geography and counts.
-- The integration pushes the map to the card over the WebSocket API and creates no
-  entities or database writes for it. Map changes in an update take effect once Home
-  Assistant restarts.
+- The integration pushes the map and the "Alert nearby" line to the card over the
+  WebSocket API and creates no entities or database writes for them. After an update the
+  map, "Alert nearby" and the likely time left start working once Home Assistant restarts.
 
 Tapping the card opens the alert sensor with its history. Tab moves focus to the card;
 Enter or Space opens the same sensor. **Tap action** and **Hold action** in the editor, or
@@ -145,7 +153,7 @@ Taps inside the chart select details and do not run the card's `tap_action`.
 5. Press **Save**. Sections apply to a one-region card; to see the details and
    statistics of several regions, add a card for each.
 
-<img src="docs/images/card-editor-0.19.0.png" alt="Card editor: regions, name, language, tap and hold actions, sections and the items of the Status section" width="400">
+<img src="docs/images/card-editor-0.20.0.png" alt="Card editor: regions, name, language, tap and hold actions, sections and the items of the Status section" width="400">
 
 For YAML-mode dashboards, add the resource manually:
 `/ukraine_alarm_pro/ukraine-alarm-pro-card.js`, type `module`.
@@ -176,10 +184,10 @@ hold_action:                        # optional
   action: more-info
 ```
 
-Items for `hide`: `status.timer`, `status.updated`, `status.typical`, `status.mig` (the whole country-wide threats line), `details.level`, `details.types`,
+Items for `hide`: `status.timer`, `status.updated`, `status.nearby`, `status.typical`, `status.mig` (the whole country-wide threats line), `details.level`, `details.types`,
 `details.coverage`, `details.reason`, `stats.day`, `stats.week`, `stats.today`, `stats.month`, `stats.bar`, `stats.total`, `stats.count`, `stats.longest`, `stats.average`, `stats.lamp`, `stats.chart`. The 0.12 `records` section no longer exists: its numbers are in the statistics table, and it is skipped in saved cards. Cards saved with
 `layout:` before 0.12 open with the matching sections: `compact` — "Status" without the
-update time and the usual length, `status` — "Status" and "Alert details", `full` — every section but the map.
+update time, "Alert nearby" and "Likely time left", `status` — "Status" and "Alert details", `full` — every section but the map.
 
 Under the table is a chart of the current month: a bar per day, its height the hours
 under alert out of 24. The longest day is highlighted. The tooltip on a bar gives the
@@ -194,7 +202,7 @@ are `unknown` and the card shows the share of the time that has data.
 Incomplete statistics, stale data and partial geographical coverage have separate indicators.
 Cards for the same region share requests and pause them in a hidden tab or offscreen.
 A card without the day strip and statistics asks the journal only during an alert, for
-the usual length (at most once in 5 minutes); it reads the time since the all clear from
+the likely time left (at most once in 5 minutes); it reads the time since the all clear from
 `sensor.uap_<id>_alert_cleared`. The card creates no database rows. Entities may be renamed: the card finds them by region.
 
 ## Notifications

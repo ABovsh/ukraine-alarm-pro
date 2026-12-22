@@ -9,6 +9,7 @@ integration observed; a gap is marked, never filled in.
 from __future__ import annotations
 
 import asyncio
+import itertools
 import logging
 import statistics
 import uuid
@@ -55,6 +56,27 @@ ROLLING_WINDOWS = (86400, 604800)
 # "Usually lasts": closed alerts of the last TYPICAL_DAYS, from TYPICAL_MIN_ALERTS on.
 TYPICAL_DAYS = 90
 TYPICAL_MIN_ALERTS = 10
+# "Likely N more": elapsed times, in seconds, from which the rest is estimated:
+# every 5 minutes up to 2 hours, then every 15 up to 12 hours.
+REMAINING_STEPS = (*range(0, 7200, 300), *range(7200, 43201, 900))
+
+
+def _remaining(lengths: list[float]) -> list[dict[str, int]]:
+    """The middle half of what was left of alerts that had lasted this long.
+
+    One row per step of elapsed time, while enough alerts lasted longer. The
+    card looks up the row itself, so an ongoing alert needs no new request.
+    """
+    rows = []
+    for start, end in itertools.pairwise(REMAINING_STEPS):
+        left = [length - start for length in lengths if length > start]
+        if len(left) < TYPICAL_MIN_ALERTS:
+            break
+        low, _, high = statistics.quantiles(left, n=4, method="inclusive")
+        rows.append({
+            "from": start, "to": end, "p25_seconds": round(low), "p75_seconds": round(high),
+        })
+    return rows
 # The first snapshot after a gap stamps any transition at the gap's end.
 _EDGE_TOLERANCE = timedelta(seconds=60)
 
@@ -706,6 +728,7 @@ class AlertHistory:
                 statistics.quantiles(lengths, n=4, method="inclusive")[2]
             ),
             "days": max(1, round(covered / 86400)),
+            "remaining": _remaining(lengths),
         }
 
     def rolling(

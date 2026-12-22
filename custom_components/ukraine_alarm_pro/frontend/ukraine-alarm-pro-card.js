@@ -75,6 +75,9 @@ const I18N = {
     },
     usually: "Зазвичай",
     oneInFour: "кожна четверта довше",
+    left: ["Імовірно ще", ""], upTo: "до", longer: "Довше, ніж зазвичай",
+    leftHint: "Стільки ще тривала половина попередніх тривог такої довжини",
+    nearby: "Тривога поруч",
     days: "днів",
     chartTitle: "години тривоги",
     timelineLabel: "Смуга тривог за 24 год",
@@ -149,6 +152,9 @@ const I18N = {
     },
     usually: "Usually",
     oneInFour: "one in four over",
+    left: ["Probably", "more"], upTo: "up to", longer: "Longer than usual",
+    leftHint: "How much longer half of the past alerts of this length lasted",
+    nearby: "Alert nearby",
     days: "days",
     chartTitle: "alert hours",
     timelineLabel: "Alerts over the last 24 h",
@@ -228,6 +234,25 @@ function span(t, seconds) {
   const h = Math.floor(minutes / 60);
   if (d >= 2) return `${d} ${t.d} ${Math.floor((minutes % 1440) / 60)} ${t.h}`;
   return h ? `${h} ${t.h} ${minutes % 60} ${t.m}` : `${minutes} ${t.m}`;
+}
+
+// An estimate in round numbers: "10 min", "1 h 50 min", "5 h".
+function roughSpan(t, minutes) {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return [h && `${h} ${t.h}`, m && `${m} ${t.m}`].filter(Boolean).join(" ");
+}
+
+function timeLeft(t, low, high) {
+  const [from, to] = [low, high].map((seconds) => {
+    const minutes = seconds / 60;
+    let step = 5;
+    if (minutes >= 180) step = 30;
+    else if (minutes >= 60) step = 10;
+    return Math.round(minutes / step) * step;
+  });
+  if (!from) return `${t.upTo} ${roughSpan(t, to || 5)}`;
+  return from === to ? `~${roughSpan(t, to)}` : `${roughSpan(t, from)} – ${roughSpan(t, to)}`;
 }
 
 const duration = (t, from) => span(t, (Date.now() - from.getTime()) / 1000);
@@ -416,13 +441,13 @@ function mixedLevel(t, tile) {
 const RETIRED_SECTIONS = ["records"];
 // What each section is made of. `hide: [section.item]` drops an item; the ids are part of saved configs.
 const ITEMS = {
-  status: ["timer", "updated", "typical", "mig"],
+  status: ["timer", "updated", "nearby", "typical", "mig"],
   details: ["level", "types", "coverage", "reason"],
   stats: ["today", "day", "week", "month", "bar", "total", "count", "longest", "average", "lamp", "chart"],
 };
 // The 0.11 card's `layout` values, as the sections that show the same things.
 const LEGACY_LAYOUTS = {
-  compact: { sections: ["status"], hide: ["status.updated", "status.typical"] },
+  compact: { sections: ["status"], hide: ["status.updated", "status.nearby", "status.typical"] },
   status: { sections: ["status", "details"], hide: [] },
   full: { sections: DEFAULT_SECTIONS, hide: [] },
 };
@@ -603,6 +628,8 @@ const hhmm = (date, hass) =>
   });
 
 class UkraineAlarmProCard extends HTMLElement {
+  _feeds = {};
+
   static getConfigElement() {
     return document.createElement(`${CARD}-editor`);
   }
@@ -623,7 +650,7 @@ class UkraineAlarmProCard extends HTMLElement {
     this._statsFailed = null;
     this._entityCache = null;
     if (this._hass) this._render();
-    this._syncMap();
+    this._syncFeeds();
   }
 
   set hass(hass) {
@@ -646,7 +673,7 @@ class UkraineAlarmProCard extends HTMLElement {
       this._render();
     }
     this._maybeRefresh();
-    this._syncMap();
+    this._syncFeeds();
   }
 
   connectedCallback() {
@@ -673,7 +700,7 @@ class UkraineAlarmProCard extends HTMLElement {
     clearInterval(this._timer);
     this._timer = setInterval(tick, 30000);
     tick();
-    this._syncMap();
+    this._syncFeeds();
   }
 
   disconnectedCallback() {
@@ -685,46 +712,50 @@ class UkraineAlarmProCard extends HTMLElement {
     }
     this._generation = (this._generation || 0) + 1;
     this._loading = false;
-    this._dropMap();
+    for (const kind of Object.keys(this._feeds)) this._dropFeed(kind);
   }
 
-  // The map is a subscription: the integration pushes every region's state
-  // when it changes. One per card and connection, for the card's own region.
-  _syncMap() {
+  // The map and the alerts nearby are subscriptions: the integration pushes
+  // each when it changes. One per card and connection, for the card's own region.
+  _syncFeeds() {
+    this._syncFeed("map", (config) => config.sections.includes("map"));
+    this._syncFeed("nearby", () => this._shows("status", "nearby"));
+  }
+
+  _syncFeed(kind, wanted) {
     const hass = this._hass;
-    const want = Boolean(this.isConnected && this._config && !this._config.entities && this._on("map")
+    const want = Boolean(this.isConnected && this._config && !this._config.entities && wanted(this._config)
       && hass?.connection?.subscribeMessage);
     const ids = want ? this._entities() : null;
     const rid = ids ? regionIdOf(hass, ids.alert) : null;
-    const sub = this._mapSub;
+    const sub = this._feeds[kind];
     // "restart" retries too: after Home Assistant restarts the page keeps its connection.
     const failedLongAgo = sub?.failedAt && Date.now() - sub.failedAt > STATS_RETRY;
-    if (sub && (!want || sub.owner !== hass.connection || sub.rid !== rid || failedLongAgo)) this._dropMap();
-    if (!want || this._mapSub) return;
+    if (sub && (!want || sub.owner !== hass.connection || sub.rid !== rid || failedLongAgo)) this._dropFeed(kind);
+    if (!want || this._feeds[kind] || (kind === "nearby" && !rid)) return;
     const next = { owner: hass.connection, rid };
-    this._mapSub = next;
-    const msg = { type: `${DOMAIN}/map/subscribe` };
+    this._feeds[kind] = next;
+    const msg = { type: `${DOMAIN}/${kind}/subscribe` };
     if (rid) msg.region_id = rid;
     hass.connection.subscribeMessage((data) => {
-      if (this._mapSub !== next) return;
-      this._map = data;
+      if (this._feeds[kind] !== next) return;
+      next.data = data;
       this._render();
     }, msg).then((unsub) => {
-      if (this._mapSub === next) next.unsub = unsub;
+      if (this._feeds[kind] === next) next.unsub = unsub;
       else unsub();
     }, (error) => {
-      if (this._mapSub !== next) return;
-      // An older integration has no map command until HA restarts with the new one.
-      this._map = { error: error?.code === "unknown_command" ? "restart" : "unavailable" };
+      if (this._feeds[kind] !== next) return;
+      // An older integration does not know the command until HA restarts with the new one.
+      next.data = { error: error?.code === "unknown_command" ? "restart" : "unavailable" };
       next.failedAt = Date.now();
       this._render();
     });
   }
 
-  _dropMap() {
-    const sub = this._mapSub;
-    this._mapSub = null;
-    this._map = null;
+  _dropFeed(kind) {
+    const sub = this._feeds[kind];
+    delete this._feeds[kind];
     sub?.unsub?.();
   }
 
@@ -1380,7 +1411,7 @@ class UkraineAlarmProCard extends HTMLElement {
   }
 
   _sectionHtml(section, t, view) {
-    if (section === "status") return this._headHtml(t, view) + this._typicalHtml(t, view);
+    if (section === "status") return this._headHtml(t, view) + this._nearbyHtml(t, view) + this._typicalHtml(t, view);
     if (section === "map") return this._mapHtml(t, view);
     if (section === "details") {
       const chips = this._chips(t, view);
@@ -1395,7 +1426,7 @@ class UkraineAlarmProCard extends HTMLElement {
   }
 
   _mapHtml(t, view) {
-    const map = this._map;
+    const map = this._feeds.map?.data;
     if (!map) return "";
     if (map.error) return `<div class="sec map note" role="status">${esc(map.error === "restart" ? t.mapRestart : t.mapUnavailable)}</div>`;
     let warning;
@@ -1498,7 +1529,26 @@ class UkraineAlarmProCard extends HTMLElement {
     return html ? `<div class="sec ${section}"${chart}>${html}</div>` : "";
   }
 
-  // How long an alert here usually lasts, against how long this one has run.
+  // Districts around a quiet region that are under alert, the newest first.
+  // An older integration sends nothing, and the card says nothing about it.
+  _nearbyHtml(t, view) {
+    const list = this._feeds.nearby?.data?.nearby;
+    if (view.status !== "quiet" || !Array.isArray(list) || !this._shows("status", "nearby")) return "";
+    const areas = list.filter((area) => typeof area?.name === "string" && area.name).map((area) => {
+      const since = dateOf(area.since);
+      return { name: nearbyName(area.name), red: area.level === "red", time: since ? duration(t, since) : "" };
+    });
+    if (!areas.length) return "";
+    const more = areas.length - NEARBY_SHOWN;
+    const shown = nearbyText(areas.slice(0, NEARBY_SHOWN), (area) =>
+      (area.red ? `<b class="red">${esc(area.name)}</b>` : esc(area.name)));
+    return `<div class="nearby" title="${esc(nearbyText(areas, (area) => area.name))}"><ha-icon icon="mdi:map-marker-alert"></ha-icon>`
+      + `<span><b>${esc(t.nearby)}:</b> ${shown}${more > 0 ? ` +${more}` : ""}</span></div>`;
+  }
+
+  // How much longer this alert may last: the middle half of what past alerts
+  // that had run this long still had ahead. Without that table (an older
+  // integration, too few long alerts) it is how long an alert usually lasts.
   _typicalHtml(t, view) {
     const typical = view.journal?.summary?.typical;
     const since = view.active && dateOf(known(view.started)?.state);
@@ -1507,12 +1557,23 @@ class UkraineAlarmProCard extends HTMLElement {
     const upper = typical.p75_seconds;
     if (!positive(median) || !positive(upper)) return "";
     const elapsed = Math.max((Date.now() - since.getTime()) / 1000, 0);
+    const usual = `${t.usually} ~${span(t, median)}`;
+    const tip = `${usual}, ${t.oneInFour} ${span(t, upper)} · ${typical.days} ${t.days}`;
+    const row = remainingRow(typical.remaining, elapsed);
+    if (row) {
+      const scale = (elapsed + row.p75_seconds) / 0.9;
+      const at = (seconds) => `${((seconds / scale) * 100).toFixed(1)}%`;
+      const [before, after] = t.left;
+      return `<div class="typ" title="${esc(`${t.leftHint}. ${tip}`)}"><div class="typbar"><i style="width:${at(elapsed)}"></i>`
+        + `<s style="left:${at(elapsed)};width:${at(row.p75_seconds)}"></s></div>`
+        + `<span>${esc(before)} <b>${esc(timeLeft(t, row.p25_seconds, row.p75_seconds))}</b>${after ? ` ${esc(after)}` : ""}</span></div>`;
+    }
     const scale = Math.max(upper * 1.25, elapsed);
     const at = (seconds) => `${((seconds / scale) * 100).toFixed(1)}%`;
-    const tip = `${t.usually} ~${span(t, median)}, ${t.oneInFour} ${span(t, upper)} · ${typical.days} ${t.days}`;
+    const longer = Array.isArray(typical.remaining) && typical.remaining.length && elapsed > upper;
     return `<div class="typ" title="${esc(tip)}"><div class="typbar"><i style="width:${at(elapsed)}"></i>`
       + `<b style="left:${at(median)}"></b><b style="left:${at(upper)}"></b></div>`
-      + `<span>${esc(t.usually)} ~${esc(span(t, median))}</span></div>`;
+      + `<span>${esc(longer ? t.longer : usual)}</span></div>`;
   }
 
   _headHtml(t, view) {
@@ -1574,6 +1635,20 @@ const withoutLevel = (reason) => {
   return (text.endsWith(")") && open >= 0 ? text.slice(0, open) : text).trim();
 };
 const positive = (value) => Number.isFinite(value) && value > 0;
+
+// The estimate for an alert that has run this long, or nothing usable.
+const remainingRow = (rows, elapsed) => (Array.isArray(rows) ? rows : []).find((row) => row
+  && row.from <= elapsed && elapsed < row.to && positive(row.p75_seconds)
+  && Number.isFinite(row.p25_seconds) && row.p25_seconds >= 0 && row.p25_seconds <= row.p75_seconds);
+
+const NEARBY_SHOWN = 3;
+// "Бориспільський район" -> "Бориспільський", "м. Харків та Харківська … громада" -> "м. Харків".
+const nearbyName = (name) => shortName(name).split(" та ")[0].replace(/ район$/, "");
+// Areas under alert for equally long share one time.
+const nearbyText = (areas, label) => areas.map((area, i) => {
+  const last = areas[i + 1]?.time !== area.time;
+  return label(area) + (last && area.time ? ` · ${esc(area.time)}` : "");
+}).join(", ");
 const hasLevel = (view) => ["red", "yellow", "unrecognized"].includes(view.air);
 const HOLD_MS = 500;
 const DOUBLE_TAP_MS = 250;
@@ -1779,7 +1854,13 @@ const STYLE = `<style>
   .ct ha-icon { color: inherit; }
   .ct:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
   ha-card.list .country { margin: 6px 0 2px; }
-  /* How long an alert here usually lasts. */
+  /* Alerts around a quiet region. */
+  .nearby { display: flex; align-items: flex-start; gap: 7px; margin-top: 8px; font-size: 12.5px; color: var(--uap-warning); }
+  .nearby ha-icon { --mdc-icon-size: 17px; display: flex; flex: none; }
+  .nearby span { min-width: 0; overflow-wrap: anywhere; }
+  .nearby .red { color: var(--uap-danger); }
+  .nearby + .sec { margin-top: 8px; }
+  /* How much longer an alert may last, or how long one here usually lasts. */
   .typ { display: flex; align-items: center; gap: 9px; margin-top: 6px; font-size: 11px;
     color: var(--uap-muted); font-variant-numeric: tabular-nums; }
   .typ + .sec, .typ + .foot { margin-top: 8px; }
@@ -1788,6 +1869,9 @@ const STYLE = `<style>
   .typbar b { position: absolute; top: -2px; width: 2px; height: 8px; margin-left: -1px; border-radius: 1px;
     background: var(--uap-muted); }
   .typbar b + b { opacity: .6; }
+  .typbar s { position: absolute; top: 0; bottom: 0; border-radius: 0 3px 3px 0;
+    background: color-mix(in srgb, var(--accent) 35%, transparent); }
+  .typ span b { color: var(--primary-text-color); }
   /* Several regions: a line each. */
   ha-card.list { padding: 6px 14px; }
   .lhead { padding: 6px 0 2px; font-size: 14px; font-weight: 600; color: var(--primary-text-color); }
@@ -1892,7 +1976,7 @@ const EDITOR_I18N = {
       map: ["Мапа країни", "тривоги в усіх регіонах України"],
     },
     item: {
-      status: { timer: "Тривалість", updated: "Час оновлення", typical: "Зазвичай триває", mig: "Загрози по країні" },
+      status: { timer: "Тривалість", updated: "Час оновлення", nearby: "Тривога поруч", typical: "Скільки ще триватиме", mig: "Загрози по країні" },
       details: { level: "Рівень", types: "Інші загрози", coverage: "Охоплення", reason: "Причина" },
       stats: { today: "Сьогодні", day: "24 год", week: "7 днів", month: "Поточний місяць", bar: "Смужка частки", total: "Разом", count: "Кількість", longest: "Найдовша", average: "Середня", lamp: "Індикатор повноти даних", chart: "Графік за місяць" },
     },
@@ -1911,7 +1995,7 @@ const EDITOR_I18N = {
       map: ["Country map", "alerts in every region of Ukraine"],
     },
     item: {
-      status: { timer: "Duration", updated: "Update time", typical: "Usual length", mig: "Country-wide threats" },
+      status: { timer: "Duration", updated: "Update time", nearby: "Alert nearby", typical: "Likely time left", mig: "Country-wide threats" },
       details: { level: "Level", types: "Other threats", coverage: "Coverage", reason: "Reason" },
       stats: { today: "Today", day: "24 h", week: "7 days", month: "This month", bar: "Share bar", total: "Total", count: "Count", longest: "Longest", average: "Average", lamp: "Data completeness lamp", chart: "Month chart" },
     },
