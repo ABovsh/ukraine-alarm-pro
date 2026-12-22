@@ -1,5 +1,7 @@
 homeassistant>=2025.1.0
 aiohttp
+# habluetooth 10 renamed recover_adapter, which the HA pytest plugin still patches
+habluetooth<10
 pytest>=8.0.0
 pytest-asyncio
 pytest-homeassistant-custom-component>=0.13.108
