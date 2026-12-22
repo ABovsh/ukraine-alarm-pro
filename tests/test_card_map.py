@@ -14,7 +14,7 @@ connection.subscribeMessage = (cb, msg) => {
 };
 // Fill the rest of the country with explicit quiet records for focused examples.
 window.pushMap = (sample, own = "31", available = true, incomplete = undefined) => {
-  const rest = Object.keys({...MAP_SHAPES, ...MAP_CITIES}).filter(id => !sample.some(t => t.id === id));
+  const rest = Object.keys({...MAP_OBLASTS, ...MAP_CITIES}).filter(id => !sample.some(t => t.id === id));
   const tiles = sample.concat(rest.map(id => ({id, name:id, level:'none', coverage:'none'})));
   subs.at(-1).cb({tiles, own, available, incomplete});
 };
@@ -253,7 +253,7 @@ async def test_mixed_levels_show_both_scopes_but_count_once(page):
 
 async def test_map_requires_explicit_availability(page):
     await _map_card(page)
-    await page.evaluate("""window.complete = Object.keys({...MAP_SHAPES,...MAP_CITIES}).map(id =>
+    await page.evaluate("""window.complete = Object.keys({...MAP_OBLASTS,...MAP_CITIES}).map(id =>
       ({id, name:id, level:'none', coverage:'none'})); pushMap(complete)""")
     assert "No alerts" in await page.evaluate("c.shadowRoot.querySelector('.sec.map').innerText")
     for data in ["{tiles:complete}", "{tiles:complete,available:false}"]:
@@ -281,7 +281,7 @@ async def test_unknown_tile_is_ignored(page):
 async def test_missing_or_damaged_tile_is_neutral(page, rid, damage):
     await _map_card(page, "{ sections: ['map'], language: 'uk' }")
     await page.evaluate("""([id, damage]) => {
-      const tiles = Object.keys({...MAP_SHAPES, ...MAP_CITIES}).filter(rid => rid !== id)
+      const tiles = Object.keys({...MAP_OBLASTS, ...MAP_CITIES}).filter(rid => rid !== id)
         .map(rid => ({id: rid, name: rid, level:'none', coverage:'none'}));
       const tile = {id, name:id, level:'red', coverage:'whole'};
       if (damage === 'level') tiles.push({...tile, level:'future'});
@@ -408,3 +408,81 @@ async def test_mixed_note_stays_on_one_line_on_a_phone(page):
     assert note[2]
     assert note[0] == "Харківська · Без рівня · Червоний місцями"
     assert "Харківська область" in await page.evaluate("c.shadowRoot.querySelector('.oblast[fill] title').textContent")
+
+
+# Kyiv oblast: one red district, one with a yellow hromada, five quiet ones.
+SPLIT = """{id:'14', name:'Київська область', level:'red', coverage:'partial', districts:
+  Object.keys(MAP_DISTRICTS[14]).map(id => id === '75' ? {id, name:'Бучанський район', level:'red', coverage:'whole'}
+    : id === '76' ? {id, name:'Обухівський район', level:'yellow', coverage:'partial'}
+    : {id, name:'Район ' + id, level:'none', coverage:'none'})}"""
+DISTRICTS = """[...c.shadowRoot.querySelectorAll('.geography .district')].map(p =>
+  [p.querySelector('title').textContent, p.getAttribute('fill')])"""
+
+
+async def test_a_partial_oblast_shows_which_districts_are_under_alert(page):
+    await _map_card(page)
+    await page.evaluate(f"pushMap([{SPLIT}])")
+    drawn = await page.evaluate(DISTRICTS)
+    assert len(drawn) == 7
+    assert ["Бучанський район · Red", "var(--red)"] in drawn
+    assert ["Обухівський район · Yellow · part of the region", "url(#part-yellow)"] in drawn
+    assert sum(fill == "none" and "Quiet" in title for title, fill in drawn) == 5
+    # The oblast keeps its name and state, and still counts once.
+    assert await page.evaluate("c.shadowRoot.querySelector('.split title').textContent") == (
+        "Київська область · Red · part of the region")
+    assert "Alerts in 1 of 29 regions" in await page.evaluate("c.shadowRoot.querySelector('.summary').textContent")
+    # Stripes are explained only while something is striped.
+    assert await page.evaluate("!!c.shadowRoot.querySelector('.legend .part')")
+    await page.evaluate(f"""(() => {{ const tile = {SPLIT};
+      tile.districts.find(d => d.id === '76').coverage = 'whole'; pushMap([tile]); }})()""")
+    assert not await page.evaluate("!!c.shadowRoot.querySelector('.legend .part')")
+    # A higher level in part of a district is striped too, without a note per district.
+    await page.evaluate(f"""(() => {{ const tile = {SPLIT};
+      Object.assign(tile.districts.find(d => d.id === '76'), {{level:'red', coverage:'whole', whole_level:'yellow'}});
+      pushMap([tile]); }})()""")
+    assert await page.evaluate("!!c.shadowRoot.querySelector('.legend .part')")
+    assert not await page.evaluate("!!c.shadowRoot.querySelector('.map .mixed')")
+
+
+@pytest.mark.parametrize("damage", [
+    "tile.districts.pop()", "tile.districts[0].level = 'future'", "tile.districts[0].id = '999'",
+    "tile.districts[1] = tile.districts[0]", "tile.districts = 'x'", "tile.districts[0] = null",
+])
+async def test_incomplete_districts_fall_back_to_stripes(page, damage):
+    await _map_card(page)
+    await page.evaluate(f"(() => {{ const tile = {SPLIT}; {damage}; pushMap([tile]); }})()")
+    assert await page.evaluate(DISTRICTS) == []
+    assert "url(" in await page.evaluate("getComputedStyle(c.shadowRoot.querySelector('g.red.part .oblast')).fill")
+
+
+async def test_the_own_district_is_outlined_instead_of_its_oblast(page):
+    await _map_card(page)
+    await page.evaluate("""window.withOwn = (district) => { pushMap([]);
+      subs.at(-1).cb({tiles: Object.keys({...MAP_OBLASTS, ...MAP_CITIES}).map(id =>
+        ({id, name:id, level:'none', coverage:'none'})), own:'14', own_district:district, available:true}); }""")
+    await page.evaluate("withOwn('75')")
+    assert await page.evaluate("c.shadowRoot.querySelectorAll('.geography .mine').length") == 1
+    assert not await page.evaluate("!!c.shadowRoot.querySelector('.oblast.own')")
+    assert "My region" in await page.evaluate("c.shadowRoot.querySelector('.legend').textContent")
+    # An unknown district: the oblast outline is still right.
+    await page.evaluate("withOwn('999')")
+    assert not await page.evaluate("!!c.shadowRoot.querySelector('.geography .mine')")
+    assert await page.evaluate("!!c.shadowRoot.querySelector('.oblast.own')")
+
+
+async def test_every_outline_is_closed_and_districts_fill_their_oblast(page):
+    problems = await page.evaluate(r"""() => {
+      const area = (path) => path.split('M').slice(1).reduce((sum, ring) => {
+        const p = ring.replace('Z', '').split(' ').map(s => s.split(',').map(Number));
+        if (p.length < 3 || p.some(q => q.length !== 2 || q.some(Number.isNaN))) throw Error(ring);
+        return sum + Math.abs(p.reduce((s, [x, y], i) => {
+          const [u, v] = p[(i + 1) % p.length]; return s + x * v - u * y; }, 0)) / 2; }, 0);
+      return Object.entries(MAP_DISTRICTS).flatMap(([id, districts]) => {
+        const share = Object.values(districts).reduce((s, d) => s + area(mapPath(d)), 0) / area(mapPath(MAP_OBLASTS[id]));
+        // Kyiv city is a hole in its districts; occupied Luhansk districts are not in the alert tree.
+        const floor = id === '16' ? .6 : id === '14' ? .96 : .995;
+        return share >= floor && share <= 1.005 ? [] : [[id, share]];
+      });
+    }""")
+    assert problems == []
+    assert await page.evaluate("Object.values(MAP_DISTRICTS).flatMap(Object.keys).length") == 122

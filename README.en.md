@@ -77,7 +77,7 @@ list. You can combine them, for example a list of all regions and a full card fo
 
 | Several regions and the country map | One region |
 | --- | --- |
-| <img src="docs/images/card-regions-0.19.0.png" alt="Compact list: threats under the country-wide label, a line per region with the state, duration and share of time under alert over 24 h" width="400"><br><br><img src="docs/images/card-map-cities-0.19.0.png" alt="Map with four independent cities, striped partial alerts and counts by level" width="400"> | <img src="docs/images/card-full-0.19.0.png" alt="Full card: country-wide threats, status, how long alerts usually last, alert details, day strip, statistics table and the selected day on the month chart" width="400"> |
+| <img src="docs/images/card-regions-0.19.0.png" alt="Compact list: threats under the country-wide label, a line per region with the state, duration and share of time under alert over 24 h" width="400"><br><br><img src="docs/images/card-map-districts-0.20.0.png" alt="Map with the raions under alert, four independent cities and counts by level" width="400"> | <img src="docs/images/card-full-0.19.0.png" alt="Full card: country-wide threats, status, how long alerts usually last, alert details, day strip, statistics table and the selected day on the month chart" width="400"> |
 
 The values in the screenshots are examples.
 
@@ -90,7 +90,7 @@ set their order there.
 | Alert details | level, other threats, coverage (the whole region or part of it) and reason | each of the four |
 | 24 h strip | when the alerts were over the last day, marked at hours 00, 06, 12 and 18 | — |
 | Statistics | a table with a row per period (today since local midnight, 24 h, 7 days, the current month). Columns: share of time under alert with a bar, total, count, longest and average alert. On a narrow card the type and column gaps shrink | each period; the bar, the total, count, longest and average columns; the lamp; the month chart |
-| Country map | Oblasts and four cities. Stripes indicate local alerts and an outline marks your region. The legend counts each region once at its highest level. No new entities or database records. Off by default | — |
+| Country map | Oblasts, raions and four cities. When only part of an oblast is under alert, you see which raions. An outline marks your raion, oblast or city. The legend counts each region once at its highest level. No new entities or database records. Off by default | — |
 
 - Alert details appear only during an alert. Without the "Alert details" section the
   level is shown next to the region name.
@@ -105,14 +105,15 @@ set their order there.
   update time in red. An active alert on stale data gets a separate warning.
 - During an alert the card is tinted in the level's colour.
 - The country map is a separate section, off by default. An oblast is filled red or yellow
-  by its alert level, with stripes for a local level.
-  When a lower level applies throughout, the stripes show the local maximum over that base. Kyiv, Kharkiv,
+  when the alert is declared for the oblast itself or in all of its raions. When only some
+  raions are under alert, or their levels differ, each raion is drawn on its own. Stripes
+  mean an alert in some hromadas of a raion. Kyiv, Kharkiv,
   Zaporizhzhia and Mykolaiv have separate markers and count independently of their oblasts.
-  An outline identifies the card's city or oblast. A threat without a level,
+  An outline identifies the card's raion, oblast or city. A threat without a level,
   such as shelling, is burgundy and counted as "Unrated" in the legend.
 - Without a fresh, complete map the card shows a notice and hides the geography and counts.
 - The integration pushes the map to the card over the WebSocket API and creates no
-  entities or database writes for it. After updating to 0.19.0 the map appears once Home
+  entities or database writes for it. Map changes in an update take effect once Home
   Assistant restarts.
 
 Tapping the card opens the alert sensor with its history. Tab moves focus to the card;
@@ -313,7 +314,8 @@ values. Calculation uses the in-memory journal, without recorder queries.
 
 The `coverage` attribute tells whether the alert covers the whole region:
 
-- `whole` — the region itself or a higher-level region containing it declared the alert;
+- `whole` — the region itself or a higher-level region containing it declared the alert,
+  or an alert of the same type is active in all of its raions or hromadas;
 - `partial` — alerts are declared only in part of the region, such as one raion of an
   oblast;
 - `unrecognized` — an alert exists, but its region is not among the stored higher and
@@ -591,5 +593,8 @@ Confirmed state is checkpointed at most once every five minutes for an unchanged
 and at shutdown. Failed writes remain pending for retry. Restored maps expire six
 hours after their last reception, independently of disk write time. Shutting down
 with stale data does not renew that expiry.
+
+Oblast and raion boundaries: SSPE "Kartographia" via [OCHA Ukraine](https://data.humdata.org/dataset/cod-ab-ukr),
+[CC BY-IGO 3.0](https://creativecommons.org/licenses/by/3.0/igo/); simplified for the card.
 
 License: [MIT](LICENSE).

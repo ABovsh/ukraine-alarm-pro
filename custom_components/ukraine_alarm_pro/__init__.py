@@ -50,6 +50,7 @@ from .history import (
 )
 from .journal import async_register_journal
 from .models import Snapshot
+from .regions import async_load_saved_tree
 from .store import CheckedStore
 from .support import async_register_support_summary
 
@@ -151,6 +152,9 @@ async def async_setup_entry(
     store: Store = CheckedStore(hass, STORAGE_VERSION, STORAGE_KEY)
     coordinator = AlarmCoordinator(hass, entry, supervisor, store)
     supervisor.alert_active = coordinator.alert_in_selected_regions
+    # Before the first map: coverage read without the tree and again with it
+    # would look like a change of the alert.
+    await async_load_saved_tree(hass)
     # Before the transports start, so a snapshot that arrives while the disk
     # read is in flight is not overwritten by the older stored one.
     await coordinator.async_restore()

@@ -79,6 +79,7 @@ def validate_region_tree(tree: Any) -> dict[str, dict[str, Any]]:
         flat[rid] = {
             "name": name,
             "ancestors": list(ancestors),
+            "children": [],
             "descendants": [],
             "label": " / ".join([*path, name]),
         }
@@ -95,6 +96,8 @@ def validate_region_tree(tree: Any) -> dict[str, dict[str, Any]]:
     if not flat:
         raise ValueError("region tree is empty")
     for rid, info in flat.items():
+        if info["ancestors"]:
+            flat[info["ancestors"][0]]["children"].append(rid)
         for ancestor in info["ancestors"]:
             flat[ancestor]["descendants"].append(rid)
     return flat
@@ -156,6 +159,15 @@ async def async_get_region_tree(
     hass.data[REGION_TREE_KEY] = flat
     async_dispatcher_send(hass, SIGNAL_MAP)
     return flat, None
+
+
+async def async_load_saved_tree(hass: HomeAssistant) -> bool:
+    """Share the saved tree if it is not in memory yet; never the network."""
+    if REGION_TREE_KEY not in hass.data:
+        cached = await _async_load_cache(hass)
+        if cached is not None:
+            hass.data.setdefault(REGION_TREE_KEY, cached[0])
+    return REGION_TREE_KEY in hass.data
 
 
 async def async_refresh_region_cache(

@@ -61,6 +61,7 @@ from .models import (
     parse_alert_levels,
     region_view,
 )
+from .regions import REGION_TREE_KEY
 from .store import CheckedStore
 
 _LOGGER = logging.getLogger(__name__)
@@ -596,9 +597,24 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
         view = self._views.get(region_id)
         if view is None:
             view = self._views[region_id] = region_view(
-                snap, region_id, ancestors, descendants
+                snap, region_id, ancestors, descendants,
+                self._children(region_id, descendants),
             )
         return view
+
+    def _children(self, region_id: str, descendants) -> dict[str, list[str]] | None:
+        """Direct children by region, or None when the tree cannot vouch for them.
+
+        A tree that lost a saved region may have lost others: "every district
+        is under alert" would then be a guess, so coverage stays partial.
+        """
+        tree = self.hass.data.get(REGION_TREE_KEY)
+        if not tree or region_id not in tree or any(rid not in tree for rid in descendants):
+            return None
+        return {
+            rid: tree[rid]["children"]
+            for rid in (region_id, *tree[region_id]["descendants"])
+        }
 
     def alert_in_selected_regions(self) -> bool:
         """Any configured region under alert; the watchdog then checks sooner."""

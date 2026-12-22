@@ -1,14 +1,19 @@
 """Whole-region vs partial coverage (UAP-04) — an explanation, never a filter."""
 
-from homeassistant.core import HomeAssistant
-from test_entities import _setup
+from unittest.mock import patch
 
+from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
+from test_entities import ENTRY_DATA, _setup
+
+from custom_components.ukraine_alarm_pro.const import CONF_REGIONS
 from custom_components.ukraine_alarm_pro.models import (
     MAX_AFFECTED_REGIONS,
     ThreatLevel,
     parse_alert_payload,
     region_view,
 )
+from custom_components.ukraine_alarm_pro.regions import REGION_CACHE_KEY
 
 OBLAST, RAION, HROMADA = "14", "75", "703"
 OBLAST_TREE = {"region_id": OBLAST, "ancestors": [], "descendants": [RAION, HROMADA, "704", "705"]}
@@ -65,6 +70,66 @@ def test_mixed_types_keep_their_own_coverage():
     view = _view(snap, OBLAST_TREE)
     assert view.coverage == "whole"
     assert view.coverage_by_type == {"chemical": "whole", "air": "partial"}
+
+
+CHILDREN = {OBLAST: [RAION, "76"], RAION: [HROMADA, "704", "705"]}
+FULL_TREE = {**OBLAST_TREE, "descendants": [*OBLAST_TREE["descendants"], "76"]}
+
+
+def _full(*records, children=CHILDREN, tree=FULL_TREE):
+    return region_view(
+        _snap(*records), tree["region_id"], tree["ancestors"], tree["descendants"], children)
+
+
+def test_every_raion_under_alert_is_the_whole_oblast():
+    # The official map declares an oblast-wide alert raion by raion.
+    view = _full((RAION, [_alert()]), ("76", [_alert()]))
+    assert view.coverage == "whole"
+    assert view.coverage_by_type == {"air": "whole"}
+    assert view.affected_region_count == 2
+
+
+def test_one_quiet_raion_keeps_the_oblast_partial():
+    assert _full((RAION, [_alert()]), ("76", [])).coverage == "partial"
+
+
+def test_a_raion_counts_once_all_its_hromadas_are_under_alert():
+    hromadas = [(h, [_alert()]) for h in (HROMADA, "704", "705")]
+    assert _full(*hromadas, ("76", [_alert()])).coverage == "whole"
+    assert _full(*hromadas[:2], ("76", [_alert()])).coverage == "partial"
+
+
+def test_raions_under_different_threats_do_not_add_up_to_one_whole():
+    view = _full((RAION, [_alert("AIR")]), ("76", [_alert("ARTILLERY")]))
+    assert view.coverage_by_type == {"artillery": "partial", "air": "partial"}
+    assert view.coverage == "partial"
+
+
+def test_without_a_region_tree_coverage_stays_cautious():
+    records = [(RAION, [_alert()]), ("76", [_alert()])]
+    assert _full(*records, children={}).coverage == "partial"
+
+
+async def test_oblast_sensor_reports_whole_when_every_raion_is_under_alert(
+    hass: HomeAssistant, enable_custom_integrations, hass_storage
+):
+    tree = {"states": [{"regionId": "14", "regionName": "Oblast", "regionChildIds": [
+        {"regionId": "75", "regionName": "A", "regionChildIds": [{"regionId": "703", "regionName": "H"}]},
+        {"regionId": "76", "regionName": "B"}]}]}
+    hass_storage[REGION_CACHE_KEY] = {"version": 1, "key": REGION_CACHE_KEY, "data": {
+        "schema": 1, "tree": tree, "fetched_at": dt_util.utcnow().isoformat()}}
+    regions = {"14": {"name": "Oblast", "ancestors": [], "descendants": ["75", "703", "76"]}}
+    with patch.dict(ENTRY_DATA, {CONF_REGIONS: regions}):
+        entry, push = await _setup(hass)
+    push(_snap(("75", [_alert()]), ("76", [_alert()])))
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.uap_14_threat").attributes["coverage"] == "whole"
+    # A saved region the tree no longer lists: the tree may be incomplete, so do not vouch for it.
+    regions["14"]["descendants"].append("77")
+    hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_REGIONS: regions})
+    push(_snap(("75", [_alert()]), ("76", [_alert()])))
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.uap_14_threat").attributes["coverage"] == "partial"
 
 
 def test_copy_order_does_not_change_the_classification():

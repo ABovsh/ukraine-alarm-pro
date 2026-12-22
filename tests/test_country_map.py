@@ -10,7 +10,7 @@ from test_entities import _setup
 
 from custom_components.ukraine_alarm_pro.api.errors import TransportError
 from custom_components.ukraine_alarm_pro.const import DOMAIN
-from custom_components.ukraine_alarm_pro.country_map import country_payload
+from custom_components.ukraine_alarm_pro.country_map import _own, country_payload
 from custom_components.ukraine_alarm_pro.models import parse_alert_payload
 from custom_components.ukraine_alarm_pro.regions import (
     REGION_CACHE_KEY,
@@ -23,10 +23,12 @@ COMMAND = f"{DOMAIN}/map/subscribe"
 TREE = {"states": [
     {"regionId": "14", "regionName": "Київська область", "regionChildIds": [
         {"regionId": "75", "regionName": "Бучанський район", "regionChildIds": [
-            {"regionId": "703", "regionName": "Вишнева громада"}]}]},
+            {"regionId": "703", "regionName": "Вишнева громада"}]},
+        {"regionId": "76", "regionName": "Обухівський район"}]},
     {"regionId": "31", "regionName": "м. Київ"},
     {"regionId": "22", "regionName": "Харківська область", "regionChildIds": [
-        {"regionId": "1112", "regionName": "Ізюмський район"}]},
+        {"regionId": "1112", "regionName": "Ізюмський район"},
+        {"regionId": "126", "regionName": "Богодухівський район"}]},
     {"regionId": "1293", "regionName": "м. Харків та Харківська територіальна громада"},
     {"regionId": "12", "regionName": "Запорізька область"},
     {"regionId": "564", "regionName": "м. Запоріжжя"},
@@ -99,6 +101,84 @@ def test_city_and_district_levels_are_independent():
 def test_the_highest_air_level_wins_and_an_oblast_wide_alert_covers_it_all():
     tiles = _by_id(country_payload(_snap(("14", "AIR", "Yellow"), ("703", "AIR", "Red")), FLAT)["tiles"])
     assert tiles["14"] == ("red", "whole")
+
+
+WIDE_TREE = validate_region_tree({"states": [
+    {"regionId": "14", "regionName": "Oblast", "regionChildIds": [
+        {"regionId": "75", "regionName": "A", "regionChildIds": [
+            {"regionId": "703", "regionName": "H1"}, {"regionId": "704", "regionName": "H2"}]},
+        {"regionId": "76", "regionName": "B"}]},
+]})
+
+
+def _oblast(*alerts):
+    tile, = country_payload(_snap(*alerts), WIDE_TREE)["tiles"]
+    return tile
+
+
+def test_every_district_under_alert_fills_the_oblast():
+    tile = _oblast(("75", "AIR", "Red"), ("76", "AIR", "Red"))
+    assert (tile["level"], tile["coverage"]) == ("red", "whole")
+    assert "whole_level" not in tile
+    # One uniform colour needs no district detail.
+    assert "districts" not in tile
+
+
+def test_districts_on_different_levels_share_the_lower_one():
+    tile = _oblast(("75", "AIR", "Red"), ("76", "AIR", "Yellow"))
+    assert (tile["level"], tile["coverage"], tile["whole_level"]) == ("red", "whole", "yellow")
+    assert tile["districts"] == [
+        {"id": "75", "name": "A", "level": "red", "coverage": "whole"},
+        {"id": "76", "name": "B", "level": "yellow", "coverage": "whole"},
+    ]
+
+
+def test_a_partial_oblast_names_its_districts():
+    tile = _oblast(("75", "AIR", "Red"))
+    assert (tile["level"], tile["coverage"]) == ("red", "partial")
+    assert tile["districts"] == [
+        {"id": "75", "name": "A", "level": "red", "coverage": "whole"},
+        {"id": "76", "name": "B", "level": "none", "coverage": "none"},
+    ]
+
+
+def test_a_hromada_alert_is_part_of_its_district():
+    tile = _oblast(("703", "AIR", "Yellow"))
+    assert tile["districts"][0] == {"id": "75", "name": "A", "level": "yellow", "coverage": "partial"}
+
+
+def test_a_district_inherits_the_oblast_level():
+    tile = _oblast(("14", "AIR", "Yellow"), ("703", "AIR", "Red"))
+    assert (tile["level"], tile["coverage"], tile["whole_level"]) == ("red", "whole", "yellow")
+    assert tile["districts"] == [
+        {"id": "75", "name": "A", "level": "red", "coverage": "whole", "whole_level": "yellow"},
+        {"id": "76", "name": "B", "level": "yellow", "coverage": "whole"},
+    ]
+
+
+def test_an_alert_without_a_known_district_sends_no_district_detail():
+    # An unknown region placed only by its oblast: any district split would be a guess.
+    record = {"regionId": "14", "activeAlerts": [
+        {"type": "AIR", "regionId": "9001", "activeAlertLevels": [{"alertLevel": "Red"}]}]}
+    tile, = country_payload(parse_alert_payload({"alerts": [record]}), WIDE_TREE)["tiles"]
+    assert (tile["level"], tile["coverage"]) == ("red", "partial")
+    assert "districts" not in tile
+
+
+def test_an_alert_in_an_unlisted_district_sends_no_district_detail():
+    # The saved tree lost the district of a monitored region: never draw it as quiet.
+    tree = {**WIDE_TREE, "799": {"name": "H", "ancestors": ["79", "14"], "descendants": []}}
+    tile, = country_payload(_snap(("799", "AIR", "Red")), tree)["tiles"]
+    assert (tile["level"], tile["coverage"]) == ("red", "partial")
+    assert "districts" not in tile
+
+
+@pytest.mark.parametrize(("region", "own"), [
+    ("703", {"own": "14", "own_district": "75"}), ("75", {"own": "14", "own_district": "75"}),
+    ("14", {"own": "14"}), ("9001", {"own": None}), (None, {"own": None}),
+])
+def test_own_region_is_its_district_below_an_oblast(region, own):
+    assert _own(WIDE_TREE, region) == own
 
 
 def test_no_map_yet_gives_blank_tiles():
@@ -222,10 +302,10 @@ async def test_tree_refresh_pushes_own_and_recomputes_existing_alerts(
         dt_util.utcnow() - timedelta(days=2)
     ).isoformat()
     await async_refresh_region_cache(hass, AsyncMock(return_value=_tree_with_district()))
-    assert await _read(client) == {**before, "own": "22"}
+    assert await _read(client) == {**before, "own": "22", "own_district": "88889"}
 
     with patch(
-        "custom_components.ukraine_alarm_pro.country_map._async_load_cache",
+        "custom_components.ukraine_alarm_pro.regions._async_load_cache",
         side_effect=AssertionError("Map push must use the in-memory tree"),
     ):
         push(_snap(("27", "AIR", "Yellow"), ("88889", "AIR", "Red")))

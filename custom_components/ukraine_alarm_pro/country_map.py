@@ -8,6 +8,7 @@ in the recorder.
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from typing import Any
 
 import voluptuous as vol
@@ -19,8 +20,8 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .api.errors import TransportError
 from .const import CONF_REGIONS, DOMAIN, SIGNAL_MAP
-from .models import Alert, Snapshot, air_alert_levels
-from .regions import REGION_TREE_KEY, _async_load_cache, async_get_region_tree
+from .models import Alert, Snapshot, air_alert_levels, fully_covered
+from .regions import REGION_TREE_KEY, async_get_region_tree, async_load_saved_tree
 
 _LOGGER = logging.getLogger(__name__)
 _LOGGED_UNLOCATABLE: set[str] = set()
@@ -40,12 +41,82 @@ def _level(found: list[Alert]) -> str:
     return "alert"
 
 
+_RANK = {"none": 0, "alert": 1, "yellow": 2, "red": 3}
+
+
+def _state(
+    region_id: str, found: list[Alert], tree: dict[str, dict[str, Any]]
+) -> dict[str, str]:
+    """One region's highest level and how much of it that alert covers.
+
+    An alert in every district is an alert in the whole region: the official
+    map declares most oblast-wide alerts district by district.
+    """
+    level = _level(found)
+    if level == "none":
+        return {"level": level, "coverage": "none"}
+    # The highest level that all of the region is under, at least.
+    declared: dict[str, list[Alert]] = {}
+    for alert in found:
+        declared.setdefault(alert.region_id, []).append(alert)
+    levels = {rid: _RANK[_level(alerts)] for rid, alerts in declared.items()}
+    children = {rid: tree[rid].get("children", ()) for rid in (
+        region_id, *tree[region_id].get("descendants", ()))}
+    whole = next((
+        name for name in ("red", "yellow", "alert")
+        if fully_covered(region_id, {r for r, v in levels.items() if v >= _RANK[name]}, children)
+    ), "none")
+    state = {"level": level, "coverage": "partial" if whole == "none" else "whole"}
+    # A higher local level must not overwrite the level of the whole region.
+    if whole not in ("none", level):
+        state["whole_level"] = whole
+    return state
+
+
+def _districts(
+    tile: str, found: list[Alert], tree: dict[str, dict[str, Any]]
+) -> list[dict[str, str]] | None:
+    """Every district's own state, or None when an alert has no known district."""
+    children = tree[tile].get("children")
+    if not children:
+        return None
+    own = [alert for alert in found if alert.region_id == tile]
+    below: dict[str, list[Alert]] = {}
+    for alert in found:
+        if alert.region_id == tile:
+            continue
+        path = [alert.region_id, *tree.get(alert.region_id, {}).get("ancestors", ())]
+        if len(path) < 2 or path[-1] != tile:
+            return None
+        below.setdefault(path[-2], []).append(alert)
+    if not below.keys() <= set(children):
+        return None
+    result = []
+    for rid in children:
+        # The oblast's own alert is in force in each of its districts.
+        inherited = [replace(alert, region_id=rid) for alert in own]
+        state = _state(rid, inherited + below.get(rid, []), tree)
+        result.append({"id": rid, "name": tree[rid]["name"], **state})
+    return sorted(result, key=lambda item: (len(item["id"]), item["id"]))
+
+
 def _tile_of(tree: dict[str, dict[str, Any]], region_id: str) -> str | None:
     info = tree.get(region_id)
     if info is None or region_id in SKIP:
         return None
     top = info["ancestors"][-1] if info["ancestors"] else region_id
     return top if top in tree and top not in SKIP else None
+
+
+def _own(tree: dict[str, dict[str, Any]], region_id: str | None) -> dict[str, str | None]:
+    """The card's region on the map: its tile and, below an oblast, its district."""
+    tile = _tile_of(tree, region_id) if region_id is not None else None
+    own: dict[str, str | None] = {"own": tile}
+    if tile is not None and region_id != tile:
+        district = [region_id, *tree[region_id]["ancestors"]][-2]
+        if district in tree[tile].get("children", ()):
+            own["own_district"] = district
+    return own
 
 
 def country_payload(snap: Snapshot | None, tree: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -80,21 +151,12 @@ def country_payload(snap: Snapshot | None, tree: dict[str, dict[str, Any]]) -> d
         if info["ancestors"] or tile in SKIP:
             continue
         found = by_tile.get(tile, [])
-        level = _level(found)
-        whole = _level([alert for alert in found if alert.region_id == tile])
-        coverage = "none"
-        if found:
-            coverage = "whole" if whole != "none" else "partial"
-        item = {
-            "id": tile,
-            "name": info["name"],
-            "level": level,
-            "coverage": coverage,
-        }
-        # Coverage describes any threat. A higher local level must not
-        # overwrite the level declared for the whole region on the map.
-        if whole != "none" and whole != level:
-            item["whole_level"] = whole
+        item = {"id": tile, "name": info["name"], **_state(tile, found, tree)}
+        # Only an uneven oblast needs its districts drawn.
+        if (item["coverage"] == "partial" or "whole_level" in item) and (
+            districts := _districts(tile, found, tree)
+        ):
+            item["districts"] = districts
         tiles.append(item)
     payload = {
         "tiles": sorted(tiles, key=lambda tile: (len(tile["id"]), tile["id"])),
@@ -107,12 +169,7 @@ def country_payload(snap: Snapshot | None, tree: dict[str, dict[str, Any]]) -> d
 
 async def _async_ensure_tree(hass: HomeAssistant) -> None:
     """The saved tree first: a page load must not wait for the network."""
-    if REGION_TREE_KEY in hass.data:
-        return
-    cached = await _async_load_cache(hass)
-    if cached is not None:
-        hass.data.setdefault(REGION_TREE_KEY, cached[0])
-    elif REGION_TREE_KEY not in hass.data:
+    if not await async_load_saved_tree(hass):
         flat, _ = await async_get_region_tree(hass)
         hass.data.setdefault(REGION_TREE_KEY, flat)
 
@@ -156,7 +213,7 @@ async def _websocket_map(
         nonlocal sent
         tree = _tree_with_monitored_regions(hass)
         payload = country_payload(_snapshot(hass), tree)
-        payload["own"] = _tile_of(tree, msg["region_id"]) if "region_id" in msg else None
+        payload.update(_own(tree, msg.get("region_id")))
         if payload == sent:
             return
         sent = payload

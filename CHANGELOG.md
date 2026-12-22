@@ -3,6 +3,21 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### ✨ Added
+
+- **Card: the country map shows which raions are under alert.** When an alert covers only part of an oblast, or levels differ within it, each raion gets its own colour.
+
+### 🔧 Changed
+
+- **Card: the map outlines your raion instead of the whole oblast.** This applies when the card's region is a raion or a hromada.
+
+### 🐛 Fixed
+
+- **Card: an oblast with an alert in all of its raions is no longer drawn as partial.** The official map declares most oblast-wide alerts raion by raion, so nearly every oblast was striped.
+- **The `coverage` attribute reports `whole` when every raion is under the same type of alert.** Before, an oblast sensor said `partial` and the card showed "Part of the region".
+
 ## 0.19.0 - 2026-12-18
 
 ### ✨ Added

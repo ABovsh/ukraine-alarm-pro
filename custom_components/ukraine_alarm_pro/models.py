@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import Enum
@@ -499,17 +500,33 @@ def _coverage(alert: Alert, own: set[str], below: set[str]) -> str:
     return COVERAGE_UNRECOGNIZED
 
 
+def fully_covered(
+    region_id: str, declared: AbstractSet[str], children: Mapping[str, Sequence[str]]
+) -> bool:
+    """The region declared it, or every region directly below is fully covered.
+
+    The official map publishes an oblast-wide alert as one alert per raion.
+    """
+    if region_id in declared:
+        return True
+    below = children.get(region_id)
+    return bool(below) and all(fully_covered(rid, declared, children) for rid in below)
+
+
 def region_view(
     snap: Snapshot,
     region_id: str,
     ancestors: Iterable[str] = (),
     descendants: Iterable[str] = (),
+    children: Mapping[str, Sequence[str]] | None = None,
 ) -> RegionView:
     """The one aggregation of a region's alerts every entity reads from.
 
     Coverage is "whole" when the region itself or an ancestor declared an
-    active alert — a hromada repeating it does not make it partial — and
-    "partial" when only descendants did. It does not say where the user is.
+    active alert — a hromada repeating it does not make it partial — or when
+    alerts of one type together cover every region below (known only with
+    `children`). It is "partial" when only some descendants declared one.
+    It does not say where the user is.
     """
     ancestors = tuple(ancestors)
     descendants = tuple(descendants)
@@ -524,6 +541,12 @@ def region_view(
         cov = _coverage(alert, own, below)
         if _COVERAGE_RANK[cov] > _COVERAGE_RANK.get(by_type.get(alert.threat, ""), 0):
             by_type[alert.threat] = cov
+    if children:
+        for threat, cov in by_type.items():
+            if cov != COVERAGE_WHOLE and fully_covered(
+                region_id, {a.region_id for a in found if a.threat is threat}, children
+            ):
+                by_type[threat] = COVERAGE_WHOLE
     declaring = {alert.region_id for alert in found}
     affected = sorted(
         ({"region_id": rid, "region_name": snap.names.get(rid, "")} for rid in declaring),
