@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import glob
 import os
+import threading
 from pathlib import Path
 
 import pytest
@@ -191,6 +193,11 @@ async def page():
                 _CARD_COVERAGE_PROFILES.append(await cdp.send("Profiler.takePreciseCoverage"))
                 await cdp.detach()
             await browser.close()
+    # Python 3.14 waits for the driver process in a thread that can outlive this
+    # by a moment; the HA plugin then reports it as left over.
+    for thread in threading.enumerate():
+        if thread.name.startswith("asyncio-waitpid"):
+            await asyncio.to_thread(thread.join, 5)
 
 
 async def test_full_cards_share_requests_and_server_percentages(page):
