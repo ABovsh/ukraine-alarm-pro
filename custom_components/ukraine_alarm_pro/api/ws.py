@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 
 import aiohttp
 
@@ -67,6 +67,9 @@ class WsTransport:
         self._session = session
         self._map_url = map_url
         self._ws: aiohttp.ClientWebSocketResponse | None = None
+        # Called on every new subscription: it serves no history, so whatever
+        # changed before it is unknown to this stream.
+        self.on_connected: Callable[[], None] | None = None
 
     async def _mint_token(self) -> tuple[str, str]:
         resp = await self._session.get(self._map_url, timeout=aiohttp.ClientTimeout(total=30))
@@ -135,6 +138,8 @@ class WsTransport:
             raise
 
         try:
+            if self.on_connected is not None:
+                self.on_connected()
             # The live channel serves an empty history in practice; the
             # supervisor seeds the first snapshot from the polling endpoint.
             result = history.get("result")

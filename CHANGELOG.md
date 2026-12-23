@@ -20,6 +20,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 - **Card: an oblast with an alert in all of its raions is no longer drawn as partial.** The official map declares most oblast-wide alerts raion by raion, so nearly every oblast was striped.
 - **The `coverage` attribute reports `whole` when every raion is under the same type of alert.** Before, an oblast sensor said `partial` and the card showed "Part of the region".
+- **A short connection drop no longer hides an alert for minutes.** The map is read again after every reconnect; before, an alert announced meanwhile could stay unseen for up to 12 minutes.
 - **An older copy of the alert map no longer replaces a newer one.** A cached answer from the official site or an update received out of order could briefly bring back the previous state.
 
 ## 0.19.0 - 2026-12-18
