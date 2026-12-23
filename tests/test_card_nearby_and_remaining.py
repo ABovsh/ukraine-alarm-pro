@@ -233,6 +233,25 @@ async def test_an_oblast_alert_counts_from_its_beginning(page):
     assert "~2 год 50 хв" in await page.evaluate("c.shadowRoot.querySelector('.typ').textContent")
 
 
+@pytest.mark.parametrize(("cleared", "sections", "expected"), [
+    ("null", "['status', 'stats']", "~1 год 50 хв"), ("null", "['status']", "~1 год 50 хв"),
+    ("new Date(Date.now() - 20 * 60000).toISOString()", "['status', 'stats']", "~2 год 50 хв"),
+])
+async def test_a_restart_during_a_raised_alert_keeps_its_age(page, cleared, sections, expected):
+    """From yellow to red the source declares the alert again, and a restart makes the sensor
+    new: only the journal still knows the alert is 70 min old. A closed alert says nothing."""
+    await page.evaluate(f"""(() => {{ const boot = window.makeHass; window.makeHass = (...a) => {{
+      const h = boot(...a), plain = h.callWS; h.callWS = async (request) => {{ const reply = await plain(request);
+        if (request.service === 'get_summary') reply.response.last_episode = [{{ observed_cleared_at: {cleared},
+          observed_started_at: new Date(Date.now() - 70 * 60000).toISOString(), declared_started_at: null }}];
+        return reply; }}; return h; }}; }})()""")
+    await _alert(page, [(0, 60, 170, 170), (60, 90, 110, 110)], minutes=10)
+    await page.evaluate(_card(f"{{ sections: {sections}, language: 'uk' }}"))
+    await page.clock.run_for(200)
+    await page.wait_for_function("c.shadowRoot.querySelector('.typ')")
+    assert expected in await page.evaluate("c.shadowRoot.querySelector('.typ').textContent")
+
+
 async def test_past_the_table_only_a_long_alert_is_called_long(page):
     rows = [(0, 25, 10, 20)]
     # 75 min is past the length one alert in four exceeds (70 min).

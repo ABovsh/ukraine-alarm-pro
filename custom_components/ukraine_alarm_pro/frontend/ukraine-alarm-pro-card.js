@@ -847,8 +847,8 @@ class UkraineAlarmProCard extends HTMLElement {
     const event = ids.event ? this._hass.states[ids.event] : undefined;
     const percentages = [ids.percentage24h, ids.percentage7d].map((id) => this._hass.states[id]?.last_updated).join("|");
     const day = new Date().toLocaleDateString("sv", { timeZone: this._hass.config?.time_zone || undefined });
-    // "typical" reads closed episodes only: events and shares within an alert
-    // (a new reason, a level change) do not change it; its start and end do.
+    // "typical" reads closed episodes and the start of the open one: events and
+    // shares within an alert (a new reason, a level change) change neither.
     const typicalOnly = section === "typical";
     const trigger = `${rid}|${section}|${typicalOnly ? "" : event?.state}|${this._hass.states[ids.alert].state}|${typicalOnly ? "" : percentages}|${day}`;
     const age = this._stats ? Date.now() - this._stats.fetched : Infinity;
@@ -1582,10 +1582,13 @@ class UkraineAlarmProCard extends HTMLElement {
     const median = typical.median_seconds;
     const upper = typical.p75_seconds;
     if (!positive(median) || !positive(upper)) return "";
-    // An oblast's alert goes on while its raions take turns, and "started" then
-    // moves on to the oldest one left. The sensor has been on since the beginning.
+    // "Started" moves on when the level rises, and when an oblast's raions take
+    // turns. The sensor has been on since the beginning, unless Home Assistant
+    // restarted meanwhile; the journal remembers.
     const on = dateOf(this._hass.states[this._entities().alert].last_changed);
-    const elapsed = Math.max((Date.now() - Math.min(since, on || since)) / 1000, 0);
+    const open = view.journal.episodes.find((ep) => !ep.observed_cleared_at);
+    const starts = [since, on, dateOf(open?.observed_started_at), dateOf(open?.declared_started_at)].filter(Boolean);
+    const elapsed = Math.max((Date.now() - Math.min(...starts)) / 1000, 0);
     const usual = `${t.usually} ~${span(t, median)}`;
     const tip = `${usual}, ${t.oneInFour} ${span(t, upper)} · ${typical.days} ${t.days}`;
     const row = remainingRow(typical.remaining, elapsed);

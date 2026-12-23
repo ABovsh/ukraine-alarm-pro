@@ -70,7 +70,10 @@ def _response(
         return {"episodes": coordinator.history.history(region_id, data["limit"])}
     selector = data.get("selector")
     if selector == "typical":
-        return {"typical": coordinator.history.typical(region_id)}
+        return {
+            "typical": coordinator.history.typical(region_id),
+            "last_episode": coordinator.history.history(region_id, 1),
+        }
     day = coordinator.percentages.get((region_id, 86400))
     timeline = {
         "rolling_24h": day,

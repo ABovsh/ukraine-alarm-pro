@@ -122,9 +122,10 @@ async def test_summary_selector_skips_unused_work(hass, enable_custom_integratio
                                               blocking=True, return_response=True)
 
     full = await summary()
-    for name in ("calendar", "rolling", "summary", "history"):
+    # "typical" also names the open episode, whose start the card counts from.
+    for name in ("calendar", "rolling", "summary", *(["history"] if selector == "timeline" else [])):
         monkeypatch.setattr(history, name, Mock(side_effect=AssertionError(name)))
-    keys = ["typical"] if selector == "typical" else ["rolling_24h", "rolling_calculated_at"]
+    keys = ["typical", "last_episode"] if selector == "typical" else ["rolling_24h", "rolling_calculated_at"]
     assert await summary(selector=selector) == {key: full[key] for key in keys}
     assert all("covered_percentage" in full[key] for key in ("rolling_24h", "rolling_7d"))
 
