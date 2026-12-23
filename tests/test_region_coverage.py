@@ -1,6 +1,6 @@
 """Whole-region vs partial coverage (UAP-04) — an explanation, never a filter."""
 
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
@@ -126,7 +126,13 @@ async def test_oblast_sensor_reports_whole_when_every_raion_is_under_alert(
     assert hass.states.get("sensor.uap_14_threat").attributes["coverage"] == "whole"
     # A saved region the tree no longer lists: the tree may be incomplete, so do not vouch for it.
     regions["14"]["descendants"].append("77")
-    hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_REGIONS: regions})
+    # The update reloads the entry: keep the real transports, and their DNS timers, out.
+    sup = AsyncMock(mode="websocket", set_listener=MagicMock(),
+                    set_mode_listener=MagicMock(), hold_seed=MagicMock())
+    with patch("custom_components.ukraine_alarm_pro.TransportSupervisor", return_value=sup):
+        hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_REGIONS: regions})
+        await hass.async_block_till_done()
+    push = sup.set_listener.call_args[0][0]
     push(_snap(("75", [_alert()]), ("76", [_alert()])))
     await hass.async_block_till_done()
     assert hass.states.get("sensor.uap_14_threat").attributes["coverage"] == "partial"
