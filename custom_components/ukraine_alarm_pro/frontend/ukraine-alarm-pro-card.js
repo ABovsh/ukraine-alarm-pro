@@ -1455,10 +1455,7 @@ class UkraineAlarmProCard extends HTMLElement {
     const map = this._feeds.map?.data;
     if (!map) return "";
     if (map.error) return `<div class="sec map note" role="status">${esc(map.error === "restart" ? t.mapRestart : t.mapUnavailable)}</div>`;
-    let warning;
-    if (view.stale || view.noData) warning = t.stale;
-    else if (map.available === false) warning = map.incomplete === true ? t.mapIncomplete : t.noData;
-    else if (map.available !== true) warning = t.mapIncomplete;
+    const warning = mapWarning(t, view, map);
     if (warning) {
       return `<div class="sec map stale" role="status"><div class="summary"><b>${esc(t.mapTitle)}</b><span>${esc(warning)}</span></div></div>`;
     }
@@ -1518,7 +1515,8 @@ class UkraineAlarmProCard extends HTMLElement {
         const local = district.level !== "none" && district.coverage === "partial";
         const drawn = paint(district, district.name, local, false, true);
         const solid = district.level === "none" ? "none" : `var(--${district.level})`;
-        return `<path class="district"${drawn.fill || ` fill="${solid}"`} d="${mapPath(MAP_DISTRICTS[tile.id][district.id])}">`
+        const fill = drawn.fill || ` fill="${solid}"`;
+        return `<path class="district"${fill} d="${mapPath(MAP_DISTRICTS[tile.id][district.id])}">`
           + `<title>${drawn.title}</title></path>`;
       }).join("");
       return `<g class="${level} split"><path class="${edge}" fill="var(--${base})" d="${outline}"><title>${title}</title></path>${areas}${text}</g>`;
@@ -1568,8 +1566,9 @@ class UkraineAlarmProCard extends HTMLElement {
     const more = areas.length - NEARBY_SHOWN;
     const shown = nearbyText(areas.slice(0, NEARBY_SHOWN), (area) =>
       (area.red ? `<b class="red">${esc(area.name)}</b>` : esc(area.name)));
+    const rest = more > 0 ? ` +${more}` : "";
     return `<div class="nearby" title="${esc(nearbyText(areas, (area) => area.name))}"><ha-icon icon="mdi:map-marker-alert"></ha-icon>`
-      + `<span><b>${esc(t.nearby)}:</b> ${shown}${more > 0 ? ` +${more}` : ""}</span></div>`;
+      + `<span><b>${esc(t.nearby)}:</b> ${shown}${rest}</span></div>`;
   }
 
   // How much longer this alert may last: the middle half of what past alerts
@@ -1596,9 +1595,11 @@ class UkraineAlarmProCard extends HTMLElement {
       const scale = (elapsed + row.p75_seconds) / 0.9;
       const at = (seconds) => `${((seconds / scale) * 100).toFixed(1)}%`;
       const [before, after] = t.left;
-      return `<div class="typ" title="${esc(`${t.leftHint}. ${tip}`)}"><div class="typbar"><i style="width:${at(elapsed)}"></i>`
+      const hint = `${t.leftHint}. ${tip}`;
+      const tail = after ? ` ${esc(after)}` : "";
+      return `<div class="typ" title="${esc(hint)}"><div class="typbar"><i style="width:${at(elapsed)}"></i>`
         + `<s style="left:${at(elapsed)};width:${at(row.p75_seconds)}"></s></div>`
-        + `<span>${esc(before)} <b>${esc(timeLeft(t, row.p25_seconds, row.p75_seconds))}</b>${after ? ` ${esc(after)}` : ""}</span></div>`;
+        + `<span>${esc(before)} <b>${esc(timeLeft(t, row.p25_seconds, row.p75_seconds))}</b>${tail}</span></div>`;
     }
     const scale = Math.max(upper * 1.25, elapsed);
     const at = (seconds) => `${((seconds / scale) * 100).toFixed(1)}%`;
@@ -1667,6 +1668,13 @@ const withoutLevel = (reason) => {
   return (text.endsWith(")") && open >= 0 ? text.slice(0, open) : text).trim();
 };
 const positive = (value) => Number.isFinite(value) && value > 0;
+
+// Why the map cannot be drawn, or null.
+function mapWarning(t, view, map) {
+  if (view.stale || view.noData) return t.stale;
+  if (map.available === false && map.incomplete !== true) return t.noData;
+  return map.available === true ? null : t.mapIncomplete;
+}
 
 // The estimate for an alert that has run this long, or nothing usable.
 const remainingRow = (rows, elapsed) => (Array.isArray(rows) ? rows : []).find((row) => row
