@@ -17,6 +17,8 @@ from .errors import RateLimited, TransportError, Unreachable
 DEFAULT_BASE_URL = "https://siren.pp.ua/api/v3"
 OFFICIAL_URL = "https://map.ukrainealarm.com/api/v2/data/mapUpdate"
 DEFAULT_TIMEOUT = 30.0
+# Finding the address and connecting: longer means the network drops packets.
+CONNECT_TIMEOUT = 10.0
 SOURCE_OFFICIAL = "official_http"
 SOURCE_SIREN = "siren"
 # A source is left after this many failures in a row, or at once on a rate
@@ -39,7 +41,7 @@ class PollTransport:
     ) -> None:
         self._session = session
         self._url = f"{base_url}/alerts"
-        self._timeout = aiohttp.ClientTimeout(total=timeout)
+        self._timeout = aiohttp.ClientTimeout(total=timeout, connect=CONNECT_TIMEOUT)
         self._retry_at = 0.0
         self._etag: str | None = None
         self._last: Snapshot | None = None
@@ -74,7 +76,7 @@ class PollTransport:
                 self._etag = resp.headers.get("ETag")
                 self._last = snap
             return snap
-        except aiohttp.ClientConnectorError as err:
+        except (aiohttp.ClientConnectorError, aiohttp.ConnectionTimeoutError) as err:
             raise Unreachable(f"{self.source} poll failed: {err}") from err
         except (TimeoutError, aiohttp.ClientError, ValueError) as err:
             raise TransportError(f"{self.source} poll failed: {err}") from err

@@ -7,8 +7,10 @@ from unittest.mock import AsyncMock
 
 import aiohttp
 import pytest
+from aiohttp.abc import AbstractResolver
 from test_order_number import ORDER, _snap
 
+from custom_components.ukraine_alarm_pro.api import poll as poll_module
 from custom_components.ukraine_alarm_pro.api import supervisor as transport
 from custom_components.ukraine_alarm_pro.api.errors import (
     LostPublication,
@@ -228,6 +230,32 @@ async def test_no_network_is_a_different_failure_than_a_server_that_refuses():
     async with aiohttp.ClientSession() as session:
         with pytest.raises(Unreachable):
             await PollTransport(session, base_url="http://127.0.0.1:9").fetch()
+
+
+async def test_a_network_that_swallows_packets_is_unreachable_too(monkeypatch):
+    """The provider is down and the router is up: attempts hang instead of being refused."""
+
+    class Silent(AbstractResolver):
+        async def resolve(self, host, port=0, family=0):
+            await asyncio.sleep(30)
+
+        async def close(self):
+            """Nothing is held."""
+
+    monkeypatch.setattr(poll_module, "CONNECT_TIMEOUT", 0.05)
+    async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(resolver=Silent())) as session:
+        with pytest.raises(Unreachable):
+            await PollTransport(session, base_url="http://alerts.test", timeout=1).fetch()
+
+
+async def test_a_server_that_accepts_and_stays_silent_is_not_unreachable():
+    """It was reached and may be overloaded: the growing pause must spare it."""
+    async with await asyncio.start_server(lambda _r, _w: None, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        async with aiohttp.ClientSession() as session:
+            with pytest.raises(TransportError) as caught:
+                await PollTransport(session, base_url=f"http://127.0.0.1:{port}", timeout=0.2).fetch()
+    assert not isinstance(caught.value, Unreachable)
 
 
 @pytest.mark.parametrize(("error", "rare"), [(Unreachable("no network"), False), (TransportError("500"), True)])

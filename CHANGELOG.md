@@ -22,7 +22,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 - **The `coverage` attribute reports `whole` when every raion is under the same type of alert.** Before, an oblast sensor said `partial` and the card showed "Part of the region".
 - **A short connection drop no longer hides an alert for minutes.** The map is read again after every reconnect, so an alert announced meanwhile shows within about a minute instead of up to 12.
 - **Card: the country map keeps updating after Home Assistant restarts.** On a page left open during the restart it could freeze until the page was reloaded.
-- **Alerts return sooner after an internet outage.** The map is read within about a minute of the connection coming back; before, it took up to four.
+- **Alerts return sooner after an internet outage.** The map is usually read within a minute of the connection coming back; before, it could take five.
 - **The `coverage` attribute updates once the list of regions loads.** After a start without a saved list it stayed `partial` until the next change.
 - **A damaged update from the official site no longer clears active alerts.**
 - **An older copy of the alert map no longer replaces a newer one.** A cached answer from the official site or an update received out of order could briefly bring back the previous state.
