@@ -22,6 +22,9 @@ _METHOD_HISTORY = 6
 
 def _parse(payload) -> Snapshot:
     """Parse a publication, reporting a shape change as a transport failure."""
+    if not isinstance(payload, dict):
+        # A bare list is the proxy's format; here an empty one would clear every alert.
+        raise LostPublication(f"unusable publication: {type(payload).__name__}")
     try:
         return parse_alert_payload(payload)
     except ValueError as err:

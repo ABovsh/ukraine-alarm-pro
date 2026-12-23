@@ -5,6 +5,7 @@ import asyncio
 import pytest
 
 from custom_components.ukraine_alarm_pro.api import supervisor as supervisor_module
+from custom_components.ukraine_alarm_pro.api.errors import LostPublication
 from custom_components.ukraine_alarm_pro.api.poll import OfficialPollTransport
 from custom_components.ukraine_alarm_pro.api.supervisor import TransportSupervisor
 from custom_components.ukraine_alarm_pro.api.ws import _publication
@@ -44,6 +45,13 @@ def test_a_damaged_number_never_costs_the_map(index):
     snap = parse_alert_payload({**_payload(None, "31"), "actionIndex": index})
     assert snap.order is None
     assert "31" in snap.active
+
+
+@pytest.mark.parametrize("data", [[], [{"regionId": "31", "activeAlerts": []}]])
+def test_a_publication_that_is_not_a_map_clears_nothing(data):
+    """Only the proxy answers with a bare list; from the stream an empty one is damage, not an all clear."""
+    with pytest.raises(LostPublication):
+        _publication({"result": {"channel": "updateMap", "data": {"data": data}}})
 
 
 def test_the_number_is_not_part_of_the_content():
@@ -205,3 +213,16 @@ async def test_a_refused_cross_check_is_no_evidence_of_a_missed_update(sup, monk
     assert len(sup.seen) == 1
     assert not closed
     assert sup.mode == "websocket"
+
+
+def test_a_slow_answer_is_judged_by_when_it_was_asked(clock):
+    """Asked 35 s after the change and answered 30 s later, it can still be the map from before it."""
+    sup = TransportSupervisor(ws=None, poll=None)
+    sup._running = True
+    sup._emit(_snap(ORDER, "31"))
+    clock["t"] += 35
+    sup._http_started_at = clock["t"]
+    clock["t"] += 30
+    assert not sup._emit_if_current(_snap(ORDER - 1), sup.snapshot_revision)
+    sup._http_started_at = clock["t"]
+    assert sup._emit_if_current(_snap(ORDER - 1), sup.snapshot_revision)

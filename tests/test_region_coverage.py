@@ -13,7 +13,10 @@ from custom_components.ukraine_alarm_pro.models import (
     parse_alert_payload,
     region_view,
 )
-from custom_components.ukraine_alarm_pro.regions import REGION_CACHE_KEY
+from custom_components.ukraine_alarm_pro.regions import (
+    REGION_CACHE_KEY,
+    async_get_region_tree,
+)
 
 OBLAST, RAION, HROMADA = "14", "75", "703"
 OBLAST_TREE = {"region_id": OBLAST, "ancestors": [], "descendants": [RAION, HROMADA, "704", "705"]}
@@ -136,6 +139,31 @@ async def test_oblast_sensor_reports_whole_when_every_raion_is_under_alert(
     push(_snap(("75", [_alert()]), ("76", [_alert()])))
     await hass.async_block_till_done()
     assert hass.states.get("sensor.uap_14_threat").attributes["coverage"] == "partial"
+
+
+async def test_coverage_follows_a_tree_that_arrives_during_the_alert(
+    hass: HomeAssistant, enable_custom_integrations
+):
+    """No saved tree at start-up: the alert must not stay "partial" until it ends."""
+    tree = {"states": [{"regionId": "14", "regionName": "Oblast", "regionChildIds": [
+        {"regionId": "75", "regionName": "A"}, {"regionId": "76", "regionName": "B"}]}]}
+    regions = {"14": {"name": "Oblast", "ancestors": [], "descendants": ["75", "76"]}}
+    with patch.dict(ENTRY_DATA, {CONF_REGIONS: regions}):
+        entry, push = await _setup(hass)
+    push(_snap(("75", [_alert()]), ("76", [_alert()])))
+    await hass.async_block_till_done()
+
+    def coverage():
+        return hass.states.get("sensor.uap_14_threat").attributes["coverage"]
+
+    assert coverage() == "partial"
+    await async_get_region_tree(hass, AsyncMock(return_value=tree))
+    await hass.async_block_till_done()
+    assert coverage() == "whole"
+    # The daily refresh brings the same tree: nothing is read or published again.
+    with patch.object(entry.runtime_data, "async_update_listeners") as publish:
+        await async_get_region_tree(hass, AsyncMock(return_value=tree))
+    publish.assert_not_called()
 
 
 def test_copy_order_does_not_change_the_classification():

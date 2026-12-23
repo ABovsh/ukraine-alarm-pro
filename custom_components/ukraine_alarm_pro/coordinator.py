@@ -586,7 +586,7 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
 
         Six entities per region read it on every update; aggregating in each
         getter repeated the same work six times. Region trees only change
-        through a reload, which builds a new coordinator.
+        through a reload, which builds a new coordinator, or async_tree_changed.
         """
         snap = self.data
         if snap is None:
@@ -601,6 +601,12 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
                 self._children(region_id, descendants),
             )
         return view
+
+    @callback
+    def async_tree_changed(self) -> None:
+        """Coverage was judged by another tree, or by none: judge it again."""
+        self._views = {}
+        self.async_update_listeners()
 
     def _children(self, region_id: str, descendants) -> dict[str, list[str]] | None:
         """Direct children by region, or None when the tree cannot vouch for them.

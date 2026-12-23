@@ -21,6 +21,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.helpers.storage import Store
 
@@ -37,6 +38,7 @@ from .const import (
     ISSUE_WS_UNAVAILABLE,
     PLATFORMS,
     SAVE_DELAY_SECONDS,
+    SIGNAL_TREE,
     STORAGE_KEY,
     STORAGE_VERSION,
     snapshot_confirmation_storage_key,
@@ -193,6 +195,9 @@ async def async_setup_entry(
         return entry.async_create_background_task(hass, coro, name=name)
 
     entry.runtime_data = coordinator
+    entry.async_on_unload(
+        async_dispatcher_connect(hass, SIGNAL_TREE, coordinator.async_tree_changed)
+    )
     coordinator.async_update_percentages()
     entry.async_on_unload(
         async_track_time_interval(

@@ -107,7 +107,7 @@ async def test_r4_resync_waits_out_the_http_cache(monkeypatch, cached, last):
 @pytest.mark.parametrize("broken_json", [False, True], ids=["bad-payload", "bad-json"])
 async def test_r5_invalid_live_json_triggers_resync(monkeypatch, broken_json):
     monkeypatch.setattr(transport, "HTTP_MAP_MAX_LAG_SECONDS", 0, raising=False)
-    quiet = '{"result":{"channel":"updateMap","data":{"data":[{"regionId":"31","activeAlerts":[]}]}}}'
+    quiet = '{"result":{"channel":"updateMap","data":{"data":{"alerts":[{"regionId":"31","activeAlerts":[]}]}}}}'
     bad = '{"result":{"channel":"updateMap","data":{"data":{"alerts":null}}}}'
     frames = iter([quiet, bad[:-1] if broken_json else bad])
 

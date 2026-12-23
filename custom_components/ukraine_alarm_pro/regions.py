@@ -22,7 +22,7 @@ from homeassistant.util import dt as dt_util
 
 from .api.errors import TransportError
 from .api.poll import DEFAULT_BASE_URL
-from .const import DOMAIN, SIGNAL_MAP
+from .const import DOMAIN, SIGNAL_MAP, SIGNAL_TREE
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -156,7 +156,10 @@ async def async_get_region_tree(
             "tree": tree,
         }
     )
+    changed = hass.data.get(REGION_TREE_KEY) != flat
     hass.data[REGION_TREE_KEY] = flat
+    if changed:
+        async_dispatcher_send(hass, SIGNAL_TREE)
     async_dispatcher_send(hass, SIGNAL_MAP)
     return flat, None
 

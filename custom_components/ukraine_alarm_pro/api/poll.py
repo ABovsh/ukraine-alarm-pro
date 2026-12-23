@@ -12,7 +12,7 @@ from typing import Any
 import aiohttp
 
 from ..models import Snapshot, parse_alert_payload
-from .errors import RateLimited, TransportError
+from .errors import RateLimited, TransportError, Unreachable
 
 DEFAULT_BASE_URL = "https://siren.pp.ua/api/v3"
 OFFICIAL_URL = "https://map.ukrainealarm.com/api/v2/data/mapUpdate"
@@ -74,6 +74,8 @@ class PollTransport:
                 self._etag = resp.headers.get("ETag")
                 self._last = snap
             return snap
+        except aiohttp.ClientConnectorError as err:
+            raise Unreachable(f"{self.source} poll failed: {err}") from err
         except (TimeoutError, aiohttp.ClientError, ValueError) as err:
             raise TransportError(f"{self.source} poll failed: {err}") from err
         finally:

@@ -20,7 +20,7 @@ from ..const import (
     HTTP_MAP_MAX_LAG_SECONDS,
 )
 from ..models import Snapshot
-from .errors import LostPublication, TransportError
+from .errors import LostPublication, TransportError, Unreachable
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -129,6 +129,7 @@ class TransportSupervisor:
         self._http_not_before = 0.0
         self._poll_failures = 0
         self._poll_retry_after = 0.0
+        self._unreachable = False
         self._last_poll_warning: float | None = None
         self._last_ws_exception: tuple[type, float] | None = None
         self._task_factory: TaskFactory = _default_task_factory
@@ -183,20 +184,21 @@ class TransportSupervisor:
         if self._listener is not None:
             self._listener(snap)
 
-    def _is_older(self, snap: Snapshot) -> bool:
+    def _is_older(self, snap: Snapshot, asked_at: float | None = None) -> bool:
         """The provider numbered this map before the one accepted a moment ago.
 
         The number is the time of the last change, not of the answer: a cache
         a few seconds old can be hours behind by number. So the guard runs on
         our own clock, from when the newer map first arrived, and ends when the
         caches have caught up: a server that starts counting again must not
-        freeze the map.
+        freeze the map. An HTTP answer is as old as its request, `asked_at`.
         """
         if (
             snap.order is None
             or self._order is None
             or snap.order >= self._order
-            or time.monotonic() - self._order_at >= HTTP_MAP_MAX_LAG_SECONDS
+            or (time.monotonic() if asked_at is None else asked_at) - self._order_at
+            >= HTTP_MAP_MAX_LAG_SECONDS
         ):
             return False
         _LOGGER.debug("Discarded an alert map older than the current one")
@@ -215,7 +217,7 @@ class TransportSupervisor:
             newest = max(self._published_at, self._numbered_at)
             return requested - newest < UNNUMBERED_MAP_GUARD_SECONDS
         return (
-            self._is_older(snap)
+            self._is_older(snap, requested)
             or requested - self._unnumbered_at < HTTP_MAP_MAX_LAG_SECONDS
         )
 
@@ -401,6 +403,7 @@ class TransportSupervisor:
                 continue
             if request_revision != revision:
                 return None
+            self._unreachable = isinstance(error, Unreachable)
             if error is None:
                 self._poll_retry_after = 0.0
             else:
@@ -556,6 +559,10 @@ class TransportSupervisor:
             if snap is not None:
                 self._poll_failures = 0
                 self._emit_if_current(snap, revision)
+            elif self._unreachable:
+                # Without a network no server needs sparing: keep the pace, so an
+                # alert from the outage is seen soon after the network is back.
+                self._poll_failures = 1
             else:
                 self._poll_failures += 1
             delay = (

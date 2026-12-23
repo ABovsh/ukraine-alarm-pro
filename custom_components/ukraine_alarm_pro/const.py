@@ -60,3 +60,5 @@ SAVE_DELAY_SECONDS = 300
 # Sent whenever the coordinator's listeners update. An entry reload builds a
 # new coordinator, so map subscribers follow this signal, not an object.
 SIGNAL_MAP = f"{DOMAIN}_map"
+# Sent when the region tree differs from the one known before.
+SIGNAL_TREE = f"{DOMAIN}_tree"

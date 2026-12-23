@@ -13,7 +13,9 @@ from custom_components.ukraine_alarm_pro.api import supervisor as transport
 from custom_components.ukraine_alarm_pro.api.errors import (
     LostPublication,
     TransportError,
+    Unreachable,
 )
+from custom_components.ukraine_alarm_pro.api.poll import PollTransport
 from custom_components.ukraine_alarm_pro.api.ws import WsTransport
 
 QUIET, ALERT = _snap(ORDER), _snap(ORDER + 1, "31")
@@ -219,3 +221,19 @@ async def test_the_stream_reports_a_connection_once_it_is_subscribed(subscribed)
         async for _ in ws.stream():
             pass
     assert connected == [1] * subscribed
+
+
+async def test_no_network_is_a_different_failure_than_a_server_that_refuses():
+    """Nothing listens on the port, as when the internet is down: no server was asked for anything."""
+    async with aiohttp.ClientSession() as session:
+        with pytest.raises(Unreachable):
+            await PollTransport(session, base_url="http://127.0.0.1:9").fetch()
+
+
+@pytest.mark.parametrize(("error", "rare"), [(Unreachable("no network"), False), (TransportError("500"), True)])
+async def test_polling_keeps_its_pace_while_there_is_no_network(error, rare):
+    """After an outage the alert must not wait for a back-off that spared no server."""
+    poll = Poll(error)
+    await _run(Ws(*["refused"] * 3), poll, 0.75, poll_interval=0.05,
+               ws_retry_delay=0.001, ws_probe_interval=60, seed_delay=60)
+    assert len(poll.at) <= 6 if rare else len(poll.at) >= 9

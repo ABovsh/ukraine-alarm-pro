@@ -5,6 +5,10 @@ class TransportError(Exception):
     """A transport failed to deliver data."""
 
 
+class Unreachable(TransportError):
+    """No connection could be made: no network, or nothing answers there."""
+
+
 class LostPublication(TransportError):
     """A publication arrived but could not be used: that map is lost."""
 
