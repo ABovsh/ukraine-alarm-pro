@@ -1,7 +1,7 @@
 # Ukraine Alarm Pro
 
 [![HACS Default](https://img.shields.io/badge/HACS-Default-41BDF5.svg?style=for-the-badge)](https://github.com/hacs/default)
-![Version](https://img.shields.io/badge/version-0.19.0-blue?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-0.20.0-blue?style=for-the-badge)
 ![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2025.1%2B-41BDF5?style=for-the-badge&logo=home-assistant)
 [![Downloads](https://img.shields.io/github/downloads/ABovsh/ukraine-alarm-pro/total?style=for-the-badge&color=41BDF5&label=downloads)](https://github.com/ABovsh/ukraine-alarm-pro/releases)
 
@@ -570,7 +570,7 @@ API-ключів немає, але перелік обраних регіоні
 
 ## Оновлення
 
-Перед встановленням **0.19.0** зробіть резервну копію Home Assistant. Для відкату оберіть попередню версію в HACS і перезапустіть HA.
+Перед встановленням **0.20.0** зробіть резервну копію Home Assistant. Для відкату оберіть попередню версію в HACS і перезапустіть HA.
 
 Оновіть інтеграцію через HACS, перезапустіть Home Assistant і оновіть сторінку з карткою.
 Міграція журналу зберігає попередні епізоди, ID сутностей і автоматизації. Повне

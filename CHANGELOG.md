@@ -3,7 +3,7 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.20.0 - 2026-12-23
 
 ### ✨ Added
 
@@ -13,7 +13,6 @@ This project follows [Semantic Versioning](https://semver.org/).
 ### 🔧 Changed
 
 - **Card: an active alert shows how much longer it may last.** "Probably 10 min – 1 h 50 min more" replaces the usual length: half of similar past alerts ended within that range.
-
 - **Card: the map outlines your raion instead of the whole oblast.** This applies when the card's region is a raion or a hromada.
 
 ### 🐛 Fixed
