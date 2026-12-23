@@ -190,7 +190,7 @@ def _around(tree: dict[str, dict[str, Any]], region_id: str | None) -> set[str]:
     for rid in info["ancestors"]:
         if rid in NEIGHBOURS:
             return {rid, *NEIGHBOURS[rid]}
-    inside = set(info["descendants"]) & NEIGHBOURS.keys()
+    inside = set(info.get("descendants", ())) & NEIGHBOURS.keys()
     return {other for rid in inside for other in NEIGHBOURS[rid]} - inside
 
 
@@ -203,7 +203,7 @@ def nearby_payload(
         info = tree[rid]
         alerts = [
             (declared, alert)
-            for alert in region_alerts(snap, rid, info["ancestors"], info["descendants"])
+            for alert in region_alerts(snap, rid, info["ancestors"], info.get("descendants", ()))
             if (declared := declared_at(alert)) is None or now - declared <= NEARBY_MAX_AGE
         ]
         if alerts:

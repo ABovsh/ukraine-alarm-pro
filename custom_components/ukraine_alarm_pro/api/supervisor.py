@@ -49,13 +49,16 @@ DEFAULT_SEED_RETRY_MAX = 300.0
 # the server recycling an idle socket (2 h token TTL), not a broken transport.
 DEFAULT_HEALTHY_SESSION = 120.0
 
-# How long an accepted map keeps an older one out. It has to outlast the caches
-# in front of the HTTP map, and must end: a server that starts counting again
-# would otherwise freeze the map.
-OLDER_MAP_GUARD_SECONDS = 120.0
-# After a new subscription the HTTP map is read this soon, once its own cache
-# (max-age 10 s) has turned over, and again after HTTP_MAP_MAX_LAG_SECONDS.
-CATCH_UP_EARLY_SECONDS = 10.0
+# The proxy numbers nothing and its delay is not bounded: its map may replace a
+# numbered one, or follow a publication, only after this long.
+UNNUMBERED_MAP_GUARD_SECONDS = 120.0
+# After a new subscription the HTTP map is read at these seconds: when it says its
+# cache expires, when it usually has caught up, and, to be sure, at
+# HTTP_MAP_MAX_LAG_SECONDS.
+CATCH_UP_READS = (10.0, 35.0)
+# A connection that keeps dropping is not read more often than polling would.
+DROP_READ_INTERVAL_SECONDS = 60.0
+_NEVER = float("-inf")
 
 TaskFactory = Callable[[Coroutine[Any, Any, None], str], "asyncio.Task[None]"]
 
@@ -64,6 +67,12 @@ def _default_task_factory(
     coro: Coroutine[Any, Any, None], name: str
 ) -> asyncio.Task[None]:
     return asyncio.get_running_loop().create_task(coro, name=name)
+
+
+def _retrieve_error(task: asyncio.Task) -> None:
+    """The callers handle a failed request; one nobody waits for is no error."""
+    if not task.cancelled():
+        task.exception()
 
 
 class TransportSupervisor:
@@ -133,9 +142,14 @@ class TransportSupervisor:
         # Local receipt order, bumped for every accepted snapshot — identical
         # ones included. It orders our own awaits, not the provider's data.
         self.snapshot_revision = 0
-        # The provider's number of the last accepted map that had one, and when.
+        # The provider's number of the last accepted map that had one, when a map
+        # with that number first arrived, and when one was last accepted.
         self._order: int | None = None
-        self._order_at = 0.0
+        self._order_at = self._numbered_at = _NEVER
+        self._unnumbered_at = _NEVER
+        # The last publication, usable or not.
+        self._published_at = _NEVER
+        self._drop_read_at = _NEVER
         # When the WebSocket published (HTTP answers excluded), for the
         # cross-check threshold; and whether a selected region is under alert.
         self._ws_times: deque[float] = deque(maxlen=200)
@@ -157,9 +171,13 @@ class TransportSupervisor:
             self._resync_task = None
         self.snapshot_revision += 1
         self._last_success = time.monotonic()
-        if snap.order is not None:
-            self._order = snap.order
-            self._order_at = self._last_success
+        if snap.order is None:
+            self._unnumbered_at = self._last_success
+        else:
+            self._numbered_at = self._last_success
+            if snap.order != self._order:
+                self._order = snap.order
+                self._order_at = self._last_success
         self._last_snap = snap
         self.snapshot_source = source
         if self._listener is not None:
@@ -170,17 +188,36 @@ class TransportSupervisor:
 
         The number is the time of the last change, not of the answer: a cache
         a few seconds old can be hours behind by number. So the guard runs on
-        our own clock, from when the newer map was last accepted.
+        our own clock, from when the newer map first arrived, and ends when the
+        caches have caught up: a server that starts counting again must not
+        freeze the map.
         """
         if (
             snap.order is None
             or self._order is None
             or snap.order >= self._order
-            or time.monotonic() - self._order_at >= OLDER_MAP_GUARD_SECONDS
+            or time.monotonic() - self._order_at >= HTTP_MAP_MAX_LAG_SECONDS
         ):
             return False
         _LOGGER.debug("Discarded an alert map older than the current one")
         return True
+
+    def _may_be_older(self, snap: Snapshot) -> bool:
+        """An HTTP answer that could predate the current map.
+
+        Two numbers settle it. Between a numbered map and one without only time
+        does; a feed that never had numbers is ordered by our requests alone.
+        """
+        if self._order is None:
+            return False
+        requested = self._http_started_at
+        if snap.order is None:
+            newest = max(self._published_at, self._numbered_at)
+            return requested - newest < UNNUMBERED_MAP_GUARD_SECONDS
+        return (
+            self._is_older(snap)
+            or requested - self._unnumbered_at < HTTP_MAP_MAX_LAG_SECONDS
+        )
 
     def _emit_if_current(self, snap: Snapshot, revision: int) -> bool:
         """Accept an HTTP answer only if nothing newer arrived while it was out.
@@ -192,7 +229,8 @@ class TransportSupervisor:
         if not self._running or revision != self.snapshot_revision:
             _LOGGER.debug("Discarded an HTTP snapshot superseded while in flight")
             return False
-        if self._is_older(snap):
+        if self._may_be_older(snap):
+            _LOGGER.debug("Discarded an HTTP snapshot that may predate the current map")
             return False
         self._emit(snap, source=self.poll_source)
         return True
@@ -233,9 +271,23 @@ class TransportSupervisor:
     def _on_subscribed(self) -> None:
         """Changes from before this subscription are not in the stream."""
         self._subscribed = True
+        self._read_past_the_cache()
+
+    def _read_past_the_cache(self) -> None:
+        """Read the map soon, and once more when no cache can be behind."""
+        times = (0.0, *CATCH_UP_READS, HTTP_MAP_MAX_LAG_SECONDS)
         self._start_catch_up(
-            CATCH_UP_EARLY_SECONDS, HTTP_MAP_MAX_LAG_SECONDS - CATCH_UP_EARLY_SECONDS
+            *(later - earlier for earlier, later in itertools.pairwise(times))
         )
+
+    def _on_dropped(self) -> None:
+        """Do not wait for the new connection: it may take a while."""
+        now = time.monotonic()
+        # Without numbers an early answer could be the older map.
+        if self._order is None or now - self._drop_read_at < DROP_READ_INTERVAL_SECONDS:
+            return
+        self._drop_read_at = now
+        self._start_catch_up(self._seed_delay)
 
     def _start_catch_up(self, *delays: float) -> None:
         self._cancel_catch_up()
@@ -258,6 +310,8 @@ class TransportSupervisor:
         """
         for left, delay in zip(reversed(range(len(delays))), delays, strict=True):
             await asyncio.sleep(max(delay, 0.0))
+            if left and self._order is None:
+                continue  # Nothing yet to tell an older answer by.
             due = time.monotonic()
             attempt = 0
             while self.mode == MODE_WS and not await self._read_again(due) and not left:
@@ -279,18 +333,9 @@ class TransportSupervisor:
                 continue
             if snap is None:
                 return False
-            accepted = self._is_comparable(snap, requested) and self._emit_if_current(
-                snap, revision
-            )
+            accepted = self._emit_if_current(snap, revision)
             if requested >= due:
                 return accepted
-
-    def _is_comparable(self, snap: Snapshot, requested: float) -> bool:
-        """Order numbers tell which map is newer; without them only time does."""
-        if snap.order is not None and self._order is not None:
-            return True
-        since = self._ws_times[-1] if self._ws_times else self._started_at
-        return since is None or requested - since >= HTTP_MAP_MAX_LAG_SECONDS
 
     async def _seed(self) -> None:
         """Fill in a first snapshot the WebSocket cannot provide.
@@ -335,11 +380,16 @@ class TransportSupervisor:
                 self._http_task = asyncio.create_task(
                     self._poll.fetch(), name="uap-http-snapshot"
                 )
+                self._http_task.add_done_callback(_retrieve_error)
             started = self._http_started_at
             request_revision = self._http_revision
             error = None
+            # Shared: wait() leaves the request running when this caller is
+            # cancelled, and its later failure is not logged as unhandled.
+            request = self._http_task
+            await asyncio.wait({request})
             try:
-                snap = await asyncio.shield(self._http_task)
+                snap = request.result()
             # Best effort only: a failing cross-check must never kill the caller.
             except Exception as err:  # noqa: BLE001
                 snap, error = None, err
@@ -405,6 +455,10 @@ class TransportSupervisor:
             except TransportError as err:
                 failures = self._count_failure(failures, started)
                 if lost := isinstance(err, LostPublication):
+                    self._published_at = time.monotonic()
+                if lost and self._order is not None:
+                    self._read_past_the_cache()
+                elif lost:
                     # The HTTP map is cached: until the cache has caught up with
                     # the lost change, it can still serve the map before it.
                     self._http_not_before = time.monotonic() + HTTP_MAP_MAX_LAG_SECONDS
@@ -430,8 +484,7 @@ class TransportSupervisor:
                     )
                     self._last_ws_exception = (type(err), now)
             if self._subscribed and not lost:
-                # A lost publication has its own reload, which outwaits the cache.
-                self._start_catch_up(self._seed_delay)
+                self._on_dropped()
             if failures >= self._max_ws_failures:
                 self._set_mode(MODE_POLL)
                 delay = self._ws_probe_interval
@@ -443,10 +496,15 @@ class TransportSupervisor:
             await asyncio.sleep(delay * (1 + _RNG.random() * 0.2))
 
     def _accept_ws(self, snap: Snapshot) -> None:
-        self._ws_times.append(time.monotonic())
-        if not self._is_older(snap):
-            self._cancel_catch_up()
-            self._emit(snap)
+        self._published_at = time.monotonic()
+        self._ws_times.append(self._published_at)
+        if self._is_older(snap):
+            # Out of order, or the server counts again and this is the current
+            # map: once the caches have caught up, the HTTP map settles it.
+            self._read_past_the_cache()
+            return
+        self._cancel_catch_up()
+        self._emit(snap)
 
     def cross_check_after(self, now: float) -> float:
         """Silence before a cross-check: shorter while a selected region is under alert."""

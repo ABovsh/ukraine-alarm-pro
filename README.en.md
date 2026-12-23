@@ -99,10 +99,11 @@ set their order there.
 - "Alert nearby" appears when your region is quiet and a neighbouring raion is under
   alert. The line names up to three, the newest alerts first; the tooltip has the full
   list. Neighbouring raions are the ones that share a border. For a hromada the rest of
-  its own raion counts too, for an oblast the raions just outside it. Alerts that have
+  its own raion counts too, for an oblast the raions just outside it, and for Kharkiv,
+  Zaporizhzhia and Mykolaiv the raion around the city and that raion's neighbours. Alerts that have
   lasted more than a day are left out. The line does not mean your region will be next.
 - "Probably 10 min – 1 h 50 min more" at the end of the bar: the card takes the region's
-  finished alerts of the last 90 days that lasted at least as long as the current one.
+  finished alerts of the last 90 days that lasted about as long as the current one or longer.
   Half of them ended within this range. The dark part of the bar is how long the alert has
   run, the light part is the upper limit. It is an estimate from past alerts, not a
   forecast of the all clear.
@@ -585,8 +586,12 @@ HTTP request.
 When the WebSocket has sent nothing for 12 minutes, or 10 during an alert in the selected
 regions while the map updates often, the integration cross-checks the map with the fallback. A match means the map did
 not change; a mismatch means the WebSocket missed updates, and the integration switches to
-polling. It periodically retries the WebSocket and switches back after receiving data. The
-data channel, the source and the time of the last data received are visible in the
+polling. It periodically retries the WebSocket and switches back after receiving data.
+
+After every new connection, including after a short drop, the integration reads the map
+over HTTP up to four times within a minute, unless the WebSocket sends a new one first.
+An alert announced during the drop then does not wait for the next change of the map.
+The data channel, the source and the time of the last data received are visible in the
 diagnostic entities.
 
 Two issues can appear under Repairs:

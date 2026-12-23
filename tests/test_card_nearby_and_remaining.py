@@ -9,8 +9,11 @@ page = browser_page_fixture
 
 SUBSCRIBE = """
 window.near = []; window.unsubs = 0;
-connection.subscribeMessage = (cb, msg) => {
-  near.push({cb, msg});
+window.ready = new EventTarget();
+connection.addEventListener = (...a) => ready.addEventListener(...a);
+connection.removeEventListener = (...a) => ready.removeEventListener(...a);
+connection.subscribeMessage = (cb, msg, options) => {
+  near.push({cb, msg, options});
   return window.subscribeFails ? Promise.reject(window.subscribeFails) : Promise.resolve(() => { unsubs += 1; });
 };
 window.ago = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
@@ -120,6 +123,35 @@ async def test_an_older_integration_shows_nothing_and_is_asked_again_later(page)
     assert await page.evaluate("near.length") == 2
 
 
+async def test_a_new_connection_gets_new_subscriptions(page):
+    """HA restarts: the page reconnects before the integration has loaded its commands."""
+    await _quiet(page)
+    assert await page.evaluate("near[0].options") == {"resubscribe": False}
+    await page.evaluate("""pushNear([["Бучанський район", "yellow", 5]])""")
+    await page.evaluate("window.subscribeFails = {code: 'unknown_command'}; ready.dispatchEvent(new Event('ready'))")
+    await page.clock.run_for(50)
+    assert await page.evaluate("[near.length, unsubs]") == [2, 0]
+    # No state changes: the card's own timer asks again.
+    await page.evaluate("window.subscribeFails = null")
+    await page.clock.run_for(61000)
+    assert await page.evaluate("near.length") == 3
+    await page.evaluate("""pushNear([["Обухівський район", "yellow", 1]])""")
+    assert "Обухівський" in await _text(page)
+    # The old connection's messages no longer count.
+    await page.evaluate("near[0].cb({nearby: []})")
+    assert "Обухівський" in await _text(page)
+    await page.evaluate("c.remove(); ready.dispatchEvent(new Event('ready'))")
+    assert await page.evaluate("near.length") == 3
+
+
+async def test_a_reconnect_keeps_the_line_until_the_new_answer(page):
+    await _quiet(page)
+    await page.evaluate("""pushNear([["Бучанський район", "yellow", 5]])""")
+    await page.evaluate("ready.dispatchEvent(new Event('ready')); c._render()")
+    assert "Бучанський" in await _text(page)
+    assert await page.evaluate("[near.length, unsubs]") == [2, 0]
+
+
 async def test_the_map_and_the_line_are_separate_subscriptions(page):
     await _quiet(page, "{ sections: ['status', 'map'], language: 'uk' }")
     assert sorted(await page.evaluate("near.map((s) => s.msg.type)")) == [
@@ -186,6 +218,19 @@ async def test_the_bar_marks_the_likely_end_and_the_tooltip_explains_it(page):
     assert "половина" in tip
     assert "90 днів" in tip
     assert "Зазвичай ~33 хв" in tip
+
+
+async def test_an_oblast_alert_counts_from_its_beginning(page):
+    """Its raions take turns: `started` is 10 min ago, the sensor has been on for 70."""
+    await _alert(page, [(0, 60, 170, 170), (60, 90, 110, 110)], minutes=10)
+    assert "~2 год 50 хв" in await page.evaluate("c.shadowRoot.querySelector('.typ').textContent")
+    await page.evaluate("""hass.states['binary_sensor.uap_31_alert'] = {...hass.states['binary_sensor.uap_31_alert'],
+      last_changed: new Date(Date.now() - 70 * 60000).toISOString(), last_updated: 'z'}; c.hass = {...hass}""")
+    assert "~1 год 50 хв" in await page.evaluate("c.shadowRoot.querySelector('.typ').textContent")
+    # After a restart of HA the sensor is newer than the alert.
+    await page.evaluate("""hass.states['binary_sensor.uap_31_alert'] = {...hass.states['binary_sensor.uap_31_alert'],
+      last_changed: new Date().toISOString(), last_updated: 'y'}; c.hass = {...hass}""")
+    assert "~2 год 50 хв" in await page.evaluate("c.shadowRoot.querySelector('.typ').textContent")
 
 
 async def test_past_the_table_only_a_long_alert_is_called_long(page):

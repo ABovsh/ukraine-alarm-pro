@@ -133,6 +133,12 @@ def test_an_unknown_region_has_no_neighbours(region_id):
     assert nearby_payload(None, FLAT, "31", NOW) == {"nearby": []}
 
 
+def test_a_monitored_region_saved_by_an_old_version_has_no_descendants():
+    tree = {**FLAT, "74": {"name": "Вишгородський район", "ancestors": ["14"]}}
+    assert nearby_payload(_snap(("74", 5, "Red")), tree, "31", NOW)["nearby"][0]["id"] == "74"
+    assert nearby_payload(_snap(("31", 5, "Red")), {**tree, "x": {"name": "X", "ancestors": []}}, "x", NOW) == {"nearby": []}
+
+
 async def _subscribe(hass, hass_ws_client, hass_storage, region_id="31"):
     hass_storage[REGION_CACHE_KEY] = {"version": 1, "key": REGION_CACHE_KEY, "data": {
         "schema": 1, "tree": TREE, "fetched_at": dt_util.utcnow().isoformat()}}

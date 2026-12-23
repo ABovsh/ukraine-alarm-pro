@@ -485,6 +485,9 @@ const STATS_FRESH_ACTIVE = 300000;
 const STATS_FRESH_QUIET = 600000;
 // A failed call (a reconnect, a restart, an older integration) is retried, not final.
 const STATS_RETRY = 120000;
+// A refused subscription costs one short message: Home Assistant accepts pages
+// before it has loaded the integration.
+const FEED_RETRY = 30000;
 
 
 // One cache per HA connection: multiple cards share both in-flight calls and
@@ -629,6 +632,7 @@ const hhmm = (date, hass) =>
 
 class UkraineAlarmProCard extends HTMLElement {
   _feeds = {};
+  _carried = {};
 
   static getConfigElement() {
     return document.createElement(`${CARD}-editor`);
@@ -681,6 +685,7 @@ class UkraineAlarmProCard extends HTMLElement {
     const tick = () => {
       if (!this._visible()) return;
       this._maybeRefresh();
+      this._syncFeeds();
       this._render();
     };
     this._visibility = tick;
@@ -713,13 +718,32 @@ class UkraineAlarmProCard extends HTMLElement {
     this._generation = (this._generation || 0) + 1;
     this._loading = false;
     for (const kind of Object.keys(this._feeds)) this._dropFeed(kind);
+    this._listenTo(null);
   }
 
   // The map and the alerts nearby are subscriptions: the integration pushes
   // each when it changes. One per card and connection, for the card's own region.
   _syncFeeds() {
+    this._listenTo(this.isConnected ? this._hass?.connection : null);
     this._syncFeed("map", (config) => config.sections.includes("map"));
     this._syncFeed("nearby", () => this._shows("status", "nearby"));
+  }
+
+  // A new connection, e.g. after Home Assistant restarts, has no subscriptions.
+  // The library would repeat them once, before the integration has loaded, and
+  // give up for good; the card repeats them itself, keeping what it shows.
+  _onReady = () => {
+    this._carried = Object.fromEntries(Object.entries(this._feeds).map(([kind, { rid, data }]) => [kind, { rid, data }]));
+    this._feeds = {};
+    this._syncFeeds();
+    this._carried = {};
+  };
+
+  _listenTo(connection) {
+    if (this._listened === connection) return;
+    this._listened?.removeEventListener?.("ready", this._onReady);
+    this._listened = connection;
+    connection?.addEventListener?.("ready", this._onReady);
   }
 
   _syncFeed(kind, wanted) {
@@ -730,10 +754,12 @@ class UkraineAlarmProCard extends HTMLElement {
     const rid = ids ? regionIdOf(hass, ids.alert) : null;
     const sub = this._feeds[kind];
     // "restart" retries too: after Home Assistant restarts the page keeps its connection.
-    const failedLongAgo = sub?.failedAt && Date.now() - sub.failedAt > STATS_RETRY;
+    const failedLongAgo = sub?.failedAt && Date.now() - sub.failedAt > FEED_RETRY;
     if (sub && (!want || sub.owner !== hass.connection || sub.rid !== rid || failedLongAgo)) this._dropFeed(kind);
     if (!want || this._feeds[kind] || (kind === "nearby" && !rid)) return;
     const next = { owner: hass.connection, rid };
+    const carried = this._carried[kind];
+    if (carried?.rid === rid) next.data = carried.data;
     this._feeds[kind] = next;
     const msg = { type: `${DOMAIN}/${kind}/subscribe` };
     if (rid) msg.region_id = rid;
@@ -741,7 +767,7 @@ class UkraineAlarmProCard extends HTMLElement {
       if (this._feeds[kind] !== next) return;
       next.data = data;
       this._render();
-    }, msg).then((unsub) => {
+    }, msg, { resubscribe: false }).then((unsub) => {
       if (this._feeds[kind] === next) next.unsub = unsub;
       else unsub();
     }, (error) => {
@@ -1556,7 +1582,10 @@ class UkraineAlarmProCard extends HTMLElement {
     const median = typical.median_seconds;
     const upper = typical.p75_seconds;
     if (!positive(median) || !positive(upper)) return "";
-    const elapsed = Math.max((Date.now() - since.getTime()) / 1000, 0);
+    // An oblast's alert goes on while its raions take turns, and "started" then
+    // moves on to the oldest one left. The sensor has been on since the beginning.
+    const on = dateOf(this._hass.states[this._entities().alert].last_changed);
+    const elapsed = Math.max((Date.now() - Math.min(since, on || since)) / 1000, 0);
     const usual = `${t.usually} ~${span(t, median)}`;
     const tip = `${usual}, ${t.oneInFour} ${span(t, upper)} · ${typical.days} ${t.days}`;
     const row = remainingRow(typical.remaining, elapsed);

@@ -141,4 +141,4 @@ async def test_s3_03_a_fast_reload_holds_the_first_http_answer(
         await hass.async_block_till_done()
     assert hass.states.get("binary_sensor.uap_31_alert").state == "on"
     held.assert_called_once()
-    assert 20 <= held.call_args[0][0] <= 30
+    assert 50 <= held.call_args[0][0] <= 60

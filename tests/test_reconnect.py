@@ -1,6 +1,7 @@
 """A connection that drops loses what was announced meanwhile: the map is read again."""
 
 import asyncio
+import gc
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -9,7 +10,10 @@ import pytest
 from test_order_number import ORDER, _snap
 
 from custom_components.ukraine_alarm_pro.api import supervisor as transport
-from custom_components.ukraine_alarm_pro.api.errors import TransportError
+from custom_components.ukraine_alarm_pro.api.errors import (
+    LostPublication,
+    TransportError,
+)
 from custom_components.ukraine_alarm_pro.api.ws import WsTransport
 
 QUIET, ALERT = _snap(ORDER), _snap(ORDER + 1, "31")
@@ -18,7 +22,7 @@ EARLY, LAG = 0.1, 0.3  # the real 10 s and the cache lag, scaled down
 
 @pytest.fixture(autouse=True)
 def fast(monkeypatch):
-    monkeypatch.setattr(transport, "CATCH_UP_EARLY_SECONDS", EARLY)
+    monkeypatch.setattr(transport, "CATCH_UP_READS", (EARLY,))
     monkeypatch.setattr(transport, "HTTP_MAP_MAX_LAG_SECONDS", LAG)
 
 
@@ -143,18 +147,44 @@ async def test_a_request_from_before_the_deadline_is_not_the_last_word():
     assert calls[-1] >= ws.connected[1] + LAG - 0.01
 
 
-async def test_a_map_without_a_number_waits_longer_after_a_publication():
-    """The proxy numbers nothing: right after a publication its copy may be the older one."""
-    loop = asyncio.get_running_loop()
-    old = _snap(None)
-    ws = Ws([ALERT, 0.05, TransportError("ws closed")], [])
-    published = loop.time()
-    poll = Poll(old)
-    _, seen = await _run(ws, poll, LAG)
-    assert seen == [ALERT]
-    assert poll.at[0] < published + LAG
-    _, seen = await _run(Ws([ALERT, 0.05, TransportError("ws closed")], []), Poll(old), 0.6)
-    assert seen[-1] is old
+async def test_the_proxy_cannot_clear_an_alert_found_after_the_drop(monkeypatch):
+    """The early read finds the alert; then the official map fails over to a proxy behind it."""
+    monkeypatch.setattr(transport, "UNNUMBERED_MAP_GUARD_SECONDS", 5)
+    answers = iter([ALERT])
+    ws = Ws([QUIET, 0.05, TransportError("ws closed")], [])
+    _, seen = await _run(ws, Poll(lambda: next(answers, _snap(None))), 0.7)
+    assert seen == [QUIET, ALERT]
+
+
+async def test_a_flapping_connection_is_not_read_every_time(monkeypatch):
+    ws = Ws(*[[QUIET, 0.03, TransportError("ws closed")]] * 40)
+    poll = Poll(QUIET)
+    await _run(ws, poll, 1, ws_retry_delay=0.001, seed_delay=0)
+    assert len(ws.connected) > 10
+    assert len(poll.at) <= 2
+
+
+async def test_a_lost_publication_is_reloaded_as_soon_as_its_number_shows():
+    ws = Ws([QUIET, 0.05, LostPublication("damaged")], [])
+    _, seen = await _run(ws, Poll(ALERT), 0.05 + 0.03 + EARLY + 0.05)
+    assert seen == [QUIET, ALERT]
+
+
+async def test_a_request_nobody_waits_for_may_fail_quietly():
+    """A publication ends the check while its request is out, and the request fails."""
+    unhandled = []
+    asyncio.get_running_loop().set_exception_handler(lambda _loop, context: unhandled.append(context))
+
+    class Failing(Poll):
+        async def fetch(self):
+            await asyncio.sleep(0.05)
+            raise TransportError("down")
+
+    ws = Ws([QUIET, 0.05, TransportError("ws closed")], [EARLY + 0.02, ALERT])
+    _, seen = await _run(ws, Failing(None), 0.5)
+    gc.collect()
+    assert seen[-1] is ALERT
+    assert unhandled == []
 
 
 async def test_refused_connections_and_polling_add_no_reads():
