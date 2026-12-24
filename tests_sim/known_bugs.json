@@ -2946,7 +2946,9 @@
   "fixed": null,
   "bug": "Without a saved list an oblast chosen from a list without its districts never got their alerts.",
   "signs": [
-   "late: the alert"
+   "late: the alert",
+   "the country map says it is not complete",
+   "wrong nearby alerts"
   ],
   "life": {
    "before": [
@@ -2994,6 +2996,70 @@
    "front": false,
    "saved_tree": false,
    "start": 1806153265
+  }
+ },
+ {
+  "id": "next-reload",
+  "broken": "v0.20.0",
+  "fixed": null,
+  "bug": "After a reload soon after a save an older cached map brought back an alert that had ended.",
+  "signs": [
+   "an older map came back"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "front": false,
+   "steps": [
+    [
+     "wait",
+     280
+    ],
+    [
+     "alert",
+     "31",
+     "AIR",
+     "yellow",
+     "x"
+    ],
+    [
+     "wait",
+     40
+    ],
+    [
+     "alert",
+     "31",
+     "ARTILLERY",
+     null
+    ],
+    [
+     "wait",
+     100
+    ],
+    [
+     "cancel",
+     "31",
+     "ARTILLERY"
+    ],
+    [
+     "wait",
+     8
+    ],
+    [
+     "reload"
+    ],
+    [
+     "wait",
+     20
+    ],
+    [
+     "check"
+    ]
+   ]
   }
  },
  {

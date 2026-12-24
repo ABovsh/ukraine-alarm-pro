@@ -37,8 +37,11 @@ def cured(plans: list[Plan], broken: str, fixed: str | None, jobs: int | None) -
     return found
 
 
-def score(plans: list[Plan], *, jobs: int | None = None, output: str | None = None) -> int:
-    bugs = known_bugs()
+def score(
+    plans: list[Plan], release: str | None = None, *, jobs: int | None = None, output: str | None = None
+) -> int:
+    """Count the bugs that these lives find; those of one release only, when it is given."""
+    bugs = [bug for bug in known_bugs() if release in (None, bug["broken"])]
     pairs = sorted({(bug["broken"], bug["fixed"] or "") for bug in bugs})
     cures = {pair: cured(plans, pair[0], pair[1] or None, jobs) for pair in pairs}
     found = 0

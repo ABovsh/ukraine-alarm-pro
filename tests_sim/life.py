@@ -124,7 +124,7 @@ class Life(Judge):
 
     async def do_recount(self) -> None:
         self.feed.recount()
-        self.recounted = self.clock.monotonic()
+        self.recounts.append(self.clock.monotonic())
         self.note_trouble()
 
     async def do_disk(self, works: bool) -> None:
@@ -189,12 +189,17 @@ class Life(Judge):
         if not self.world.loaded:
             return
         await self.before_stop()
-        as_it_was = dict(self.__dict__)
-        self.after_stop(crash=False)
-        self.before_start()
-        self.changing = True
+        as_it_was: dict[str, Any] = {}
+
+        def submitted() -> None:
+            """Until now, with the form open, the integration ran as before."""
+            as_it_was.update(self.__dict__, off=list(self.off))
+            self.after_stop(crash=False)
+            self.before_start()
+            self.changing = True
+
         same = set(regions) == set(self.world.regions)
-        chosen = await self.world.choose(regions, self.forget_maps)
+        chosen = await self.world.choose(regions, submitted)
         if chosen != "saved" or same:
             # Nothing was saved, or nothing new: the integration runs on.
             self.__dict__.update(as_it_was)

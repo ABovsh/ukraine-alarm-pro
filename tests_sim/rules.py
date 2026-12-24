@@ -76,7 +76,9 @@ class Judge:
         self.trouble = now
         self.skewed: float | None = None
         self.disk_trouble = -1e9
-        self.recounted = self.refused_at = self.streamless = -1e9
+        # When the site began its numbers again: its next messages look older than the known map.
+        self.recounts: list[float] = []
+        self.refused_at = self.streamless = -1e9
         # Spans without Home Assistant; a crash also loses what was not saved yet.
         self.off: list[tuple[float, float]] = []
         self.first_data: dict[str, float] = {}
@@ -102,6 +104,7 @@ class Judge:
         self.judging = self.changing = False
         # Regions nobody watched for a while: (region, since, until).
         self.unwatched: list[tuple[str, float, float]] = []
+        self.absent: dict[str, float] = {}
         # Episodes the journal held, by region: it may not lose them.
         self.episodes: dict[str, set[str]] = {}
         self.wrote_map: list[float] = []
@@ -279,17 +282,13 @@ class Judge:
                 for rid, found in self.episodes.items()
             }
 
-    def forget_maps(self) -> None:
-        """Maps that came so far reached an earlier run, also while its form was open."""
-        self.first_good, self.first_note = len(self.feed.good), len(self.feed.good_notes)
-
     def before_start(self) -> None:
         self.session = self.trouble = self.now
         self.runs += 1
         if not self.world.readable or "snapshot" in self.spoiled:
             # Nothing tells a new run that a cached map is older than what it knew.
             self.low = 0
-        self.forget_maps()
+        self.first_good, self.first_note = len(self.feed.good), len(self.feed.good_notes)
         self.low_threat, self.last_event, self.colour = {}, {}, {}
         self.air_since, self.country_events = {}, {}
         self.unavailable_since = None
@@ -302,7 +301,9 @@ class Judge:
         self.changing = False
         for rid in self.first_data:
             if rid not in self.world.regions:
-                self.unwatched.append((rid, self.off[-1][0], self.now))
+                self.absent.setdefault(rid, self.off[-1][0])
+            elif rid in self.absent:
+                self.unwatched.append((rid, self.absent.pop(rid), self.now))
         self._judge_restored()
 
     def _judge_restored(self) -> None:
@@ -452,8 +453,12 @@ class Judge:
         if limit is None:
             return
         for rid in self.world.regions:
-            waited = self.now - max(self.changed_at(rid), self.trouble, self.session)
-            if waited <= limit:
+            changed = max(self.changed_at(rid), self.trouble, self.session)
+            waited, allowed = self.now - changed, limit
+            if limit == PUSHED and any(changed < s.since for s in self.feed.sockets if s.subscribed and not s.closed):
+                # The stream opened after this change: the next push brings it, and that is the newest one.
+                allowed = max(self.feed.versions[-1].at - changed, 0) + PUSHED
+            if waited <= allowed:
                 continue
             said, true = self.shown(rid), self.picture(self.newest, rid)
             if said is None:
@@ -549,6 +554,9 @@ class Judge:
     def _journal_unchanged(self, last: float, at: float) -> bool:
         if last < max(self.trouble, self.session) + 2 * RECOVERED:
             return False
+        heard = max((t for t, _, _ in self.feed.good if t <= at), default=-1e9)
+        if at - heard > STALE:
+            return False  # A gap in the data began.
         first, final = (
             max((index for t, index, _ in self.feed.good if t <= moment), default=0) for moment in (last - PUSHED, at)
         )
@@ -557,7 +565,7 @@ class Judge:
         return days[0] == days[1] and utc[0] == utc[1] and all(
             self.picture(index, rid)[key] == self.picture(first, rid)[key]
             for rid in self.world.regions for index in range(first, final + 1)
-            for key in ("active", "types", "level")
+            for key in ("active", "types", "level", "since")
         )
 
     def _judge_logs(self) -> None:
@@ -600,6 +608,7 @@ class Judge:
             said = {"takeoff": "active"}.get(state.state, state.state)
             if said in ("unknown", "unavailable"):
                 fresh = rows and rows[-1][2] is None and PUSHED < self.now - rows[-1][0] < STALE
+                fresh = fresh and not self._recounted(rows[-1][0])
                 if fresh and self.well and self.trouble < rows[-1][0] and mode == "websocket":
                     self.fail("a country threat is unknown", key)
                 continue
@@ -621,7 +630,7 @@ class Judge:
                 self.low_threat[key] = 0
             elif fits:
                 self.low_threat[key] = fits[0]
-            if damage is None and self.now - at > PUSHED and at > self.recounted + RECOVERED:
+            if damage is None and self.now - at > PUSHED and not self._recounted(at):
                 if said != true.status:
                     self.fail("wrong country threat", key, said, "is", true.status)
                 elif true.since and abs((wall(state.attributes.get("since")) or true.since) - true.since) > 1.5:
@@ -729,11 +738,19 @@ class Judge:
         starts = [start for start, end in self.spans(rid) if end >= moment - PROXY]
         true = max((start for start in starts if start <= self.now), default=None)
         off = [start for start, _ in self.spans(rid) if abs(start - moment) <= SILENT + RECOVERED]
-        ended = [end for _, end in self.spans(rid) if moment < end < self.now - 2 * RECOVERED]
+        ended = [
+            end for _, end in self.spans(rid) if moment < end < self.now - 2 * RECOVERED
+            # Nobody could see an end that another alert followed before the next map.
+            and not any(end <= start <= self._next_map(end) for start, _ in self.spans(rid))
+        ]
         if true is None or not off or (ended and self.now - ended[0] > STALE):
             self.fail("an observed duration across a gap", rid, round(self.now - moment))
         elif self._replaced_unseen(rid, moment):
             self.fail("an observed duration across a gap", rid, round(self.now - moment), "replaced")
+
+    def _next_map(self, at: float) -> float:
+        """When a map that knows of this change arrived; caches may serve older ones first."""
+        return next((t for t, index, _ in self.feed.good if self.feed.versions[index].at >= at), self.now)
 
     def _replaced_unseen(self, rid: str, moment: float) -> bool:
         """Since this moment nobody saw one alert of the region end and another begin."""
@@ -746,7 +763,9 @@ class Judge:
         return any(
             declared(before) and declared(after) and not declared(before) & declared(after)
             and any(start < after.at < end - PUSHED for start, end in unseen)
-            for before, after in pairwise(self.feed.versions) if after.at > moment + PUSHED
+            # A copy older than the change, but read after it, still showed the first alert.
+            and not any(at >= after.at and index < number for at, index, _ in self.feed.good)
+            for number, (before, after) in enumerate(pairwise(self.feed.versions), 1) if after.at > moment + PUSHED
         )
 
     # -- the strict look
@@ -915,6 +934,11 @@ class Judge:
             found.append((max((at for at in times if at <= start), default=start), after))
         return found
 
+    def _recounted(self, at: float) -> bool:
+        """A lower number shows with the first change after it, and holds the messages back for a while."""
+        firsts = (next((v.at for v in self.feed.versions if v.at > start), start) for start in self.recounts)
+        return any(0 <= at - first <= RECOVERED for first in firsts)
+
     def _lags(self) -> list[tuple[float, float]]:
         """From each change to the map that brought it."""
         found, last = [], 0
@@ -922,7 +946,8 @@ class Judge:
         for at, index, source in arrivals:
             for version in self.feed.versions[last + 1 : index + 1]:
                 # An answer that could be an older map is read once more later.
-                found.append((version.at, at + (0 if source == "websocket" else RECOVERED)))
+                sure = source == "websocket" and not self._recounted(at)
+                found.append((version.at, at + (0 if sure else RECOVERED)))
             last = max(last, index)
         return [*found, *((version.at, self.now) for version in self.feed.versions[last + 1 :])]
 

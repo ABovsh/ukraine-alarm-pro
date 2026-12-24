@@ -94,6 +94,11 @@ class Author:
             "a flapping connection": ([["drop"], self.pause(5, 60), ["drop"], self.pause(5, 60), ["drop"]], []),
             "no network": (gone, back),
             "a long night without network": ([*gone, self.pause(3000, 30000)], back),
+            "restarts all through an outage": (
+                [*gone, *[step for _ in range(3) for step in (
+                    self.pause(1000, 15000), ["ha_down"], self.pause(5, 200), ["ha_up"])]], back),
+            "an outage that ends without launch flags": (
+                [*gone, self.pause(1000, 4000)], [*back, ["notes_damage", "no_launch_flags"]]),
             "no stream": (no_stream, stream),
             "only the proxy": ([*no_stream, ["trouble", "http", bad], ["wait", 200]],
                                [["trouble", "http", "ok"], *stream]),
@@ -113,6 +118,10 @@ class Author:
             "no launch flags": ([["notes_damage", "no_launch_flags"]], []),
             "numbers from the start": ([["recount"]], []),
             "a full disk": ([["disk", False]], [["wait", 700], ["disk", True], ["wait", 700]]),
+            "a full disk before a power cut": (
+                [["disk", False]],
+                [["wait", 700], ["disk", True], self.pause(400, 2000), *gone, ["ha_down", True], self.pause(20, 900),
+                 ["ha_up"], self.pause(100, 900), *back]),
             "an unreadable disk": ([["readable", False], ["ha_down"], ["ha_up"], ["wait", 200]],
                                    [["readable", True], ["wait", 700]]),
             "a restart": ([["ha_down"], self.pause(5, 200), ["ha_up"]], []),
@@ -154,20 +163,33 @@ class Author:
                          self.pause(5, 200), ["threat", threat, "none"]],
             "another map": [["alert", dice.choice(("4", "8", "11", "13")), "AIR", self.colour()]],
             "a quiet hour": [["wait", 3700]],
+            "a quiet night": [self.pause(20000, 32000)],
+            "one after another": [["alert", mine, "AIR", self.colour()], self.pause(200, 1200),
+                                  ["alert", dice.choice(self.regions), "AIR", self.colour()], self.pause(200, 900)],
             "a restart": [["ha_down"], self.pause(5, 100), ["ha_up"]],
             "a crash": [["ha_down", True], self.pause(5, 100), ["ha_up"]],
             "a reload": [["reload"]],
             "other regions": [["regions", other], self.pause(60, 400), ["regions", self.regions]],
-            "one region more": [["regions", sorted({*self.regions, "31", "22"})]],
+            "one region more": [["regions", sorted({*self.regions, "31", "22"})], self.pause(5, 300),
+                                ["alert", dice.choice(around("22")), "AIR", self.colour()]],
+            "an empty choice": [["regions", []]],
         }
 
     # -- whole lives
 
     def plan(self, steps: list[Step]) -> dict[str, Any]:
         dice = self.dice
-        first = dice.choice(("net refused", "net dark", "ws refused", "ws changed", "http error", "tree error"))
+        before = []
+        if dice.random() < 0.15:
+            what, how = dice.choice((
+                "net refused", "net dark", "ws refused", "ws changed", "http error", "tree error", "tree partial",
+            )).split()
+            before = [["trouble", what, how]]
+            steps = [self.pause(60, dice.choice((600, 15000))), ["trouble", what, "ok"], *steps]
+        if dice.random() < 0.1:
+            steps = [*steps, ["remove"]]
         return {
-            "before": [["trouble", *first.split()]] if dice.random() < 0.15 else [],
+            "before": before,
             "seed": self.seed, "regions": self.regions, "steps": steps, "notify": dice.random() < 0.3,
             "numbered": dice.random() < 0.9, "echo": dice.random() < 0.4, "front": dice.random() < 0.8,
             "saved_tree": dice.random() < 0.85, "start": dice.choice(STARTS) + dice.randrange(0, 86400),
@@ -189,7 +211,9 @@ class Author:
             steps += [*happens, self.pause(0, 30), *begin, self.pause(0, 1500), *end]
         else:
             steps += [*begin, self.pause(0, 1500), *end, self.pause(0, 60), *happens]
-        return [*steps, self.pause(1, 300), ["check"]]
+        steps += [self.pause(1, 300), ["check"]]
+        # What went wrong often shows only when the alert ends.
+        return [*steps, ["all_clear"], self.pause(30, 600)] if self.dice.random() < 0.4 else steps
 
 
 def scene_life(seed: int) -> dict[str, Any]:
