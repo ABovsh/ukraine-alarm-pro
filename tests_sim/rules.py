@@ -194,7 +194,10 @@ class Judge:
                 return None
             if self.silent_from is None:
                 self.silent_from = min(self.now, self.trouble)
-            missed = next((v.at for v in feed.versions if v.at > self.silent_from), None)
+            # A change that the reads after connecting still found does not show that the stream is silent.
+            missed = next((
+                v.at for v in feed.versions if v.at > self.silent_from and self._next_map(v.at) - v.at > RECOVERED
+            ), None)
             exposed = missed is not None and feed.ws == "silent" and self.now > missed + SILENT + RECOVERED
             return by_http if exposed else SILENT + by_http - RECOVERED
         self.silent_from = None
@@ -1043,7 +1046,9 @@ class Judge:
             and abs(said["percentage"] - 100 * true / window) > 0.3 + 100 * RECOVERED / window
         ):
             self.fail(f"wrong share in {name}", rid, said["percentage"], "is", round(100 * true / window, 1))
-        if self.now - first > window + 400 and said["percentage"] is None and self._gaps(rid, lo) < 0.009 * window:
+        fresh = self.world.value("binary_sensor.uap_data_stale") == "off"
+        unknown = fresh and self.now - first > window + 400 and said["percentage"] is None
+        if unknown and self._gaps(rid, lo) < 0.009 * window:
             self.fail("a share unknown after a short gap", rid, name, said.get("quality"), round(self._gaps(rid, lo)))
 
     def _judge_cover(self, rid: str, said: dict[str, Any], lo: float, name: str) -> None:

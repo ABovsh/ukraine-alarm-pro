@@ -133,8 +133,11 @@ def check_cards(
 
         for number, (plan, result) in enumerate(zip(plans, results, strict=True)):
             layout = LAYOUTS[number % len(LAYOUTS)]
-            for index, frame in enumerate(result["frames"]):
-                seen, where = show(plan, frame, layout, fresh=index == 0)
+            chosen = None
+            for frame in result["frames"]:
+                # Another choice in Configure puts other regions on the card.
+                seen, where = show(plan, frame, layout, fresh=frame["regions"] != chosen)
+                chosen = frame["regions"]
             # A card opened now must look like the one that lived through it all.
             again = look(page, frame, layout, fresh=True)
             for old, new in zip(seen["text"].split("\n"), again["text"].split("\n"), strict=False):
