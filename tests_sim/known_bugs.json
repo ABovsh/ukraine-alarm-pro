@@ -1,0 +1,3078 @@
+[
+ {
+  "id": "0.7.0-count",
+  "broken": "v0.6.2",
+  "fixed": "v0.7.0",
+  "bug": "One alert was counted again for every region below that repeats it.",
+  "signs": [
+   "wrong count",
+   "late: count"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22"
+   ],
+   "steps": [
+    [
+     "wait",
+     60
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "check"
+    ]
+   ],
+   "front": false,
+   "echo": true
+  }
+ },
+ {
+  "id": "0.7.0-declared",
+  "broken": "v0.6.2",
+  "fixed": "v0.7.0",
+  "bug": "active_alerts named the region where an alert was found, not the one that declared it.",
+  "signs": [
+   "wrong listed",
+   "late: listed"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "1284"
+   ],
+   "steps": [
+    [
+     "wait",
+     60
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "check"
+    ]
+   ],
+   "front": false,
+   "echo": true
+  }
+ },
+ {
+  "id": "0.7.1-age",
+  "broken": "v0.7.0",
+  "fixed": "v0.7.1",
+  "bug": "A restored alert map renewed its own age and came back after days.",
+  "signs": [
+   "a map older than six hours came back"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     60
+    ],
+    [
+     "alert",
+     "31",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     900
+    ],
+    [
+     "trouble",
+     "net",
+     "refused"
+    ],
+    [
+     "ha_down"
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "ha_up"
+    ],
+    [
+     "wait",
+     17000
+    ],
+    [
+     "ha_down"
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "ha_up"
+    ],
+    [
+     "wait",
+     9000
+    ],
+    [
+     "ha_down"
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "ha_up"
+    ],
+    [
+     "wait",
+     60
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.7.1-order",
+  "broken": "v0.7.0",
+  "fixed": "v0.7.1",
+  "bug": "active_alerts was ordered by comparing timestamps as text.",
+  "signs": [
+   "active alerts out of order"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22"
+   ],
+   "steps": [
+    [
+     "wait",
+     60
+    ],
+    [
+     "two_at_once",
+     "1284",
+     "1289"
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "check"
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.9.0-record",
+  "broken": "v0.8.0",
+  "fixed": "v0.9.0",
+  "bug": "One damaged record in the map cleared active alerts.",
+  "signs": [
+   "a map that never was",
+   "an older map came back",
+   "late: the alert"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     60
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "alert",
+     "31",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "damage",
+     "record"
+    ],
+    [
+     "alert",
+     "37",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "check"
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.9.0-first",
+  "broken": "v0.8.0",
+  "fixed": "v0.9.0",
+  "bug": "No alerts after startup until the map changed, when the first request had failed.",
+  "signs": [
+   "no state at all",
+   "unavailable with data"
+  ],
+  "life": {
+   "seed": 2,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     60
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "trouble",
+     "http",
+     "error"
+    ],
+    [
+     "trouble",
+     "siren",
+     "error"
+    ],
+    [
+     "wait",
+     23000
+    ],
+    [
+     "ha_down"
+    ],
+    [
+     "wait",
+     5
+    ],
+    [
+     "ha_up"
+    ],
+    [
+     "wait",
+     100
+    ],
+    [
+     "trouble",
+     "siren",
+     "ok"
+    ],
+    [
+     "trouble",
+     "http",
+     "ok"
+    ],
+    [
+     "wait",
+     1500
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.9.0-late",
+  "broken": "v0.8.0",
+  "fixed": "v0.9.0",
+  "bug": "A late HTTP answer overwrote a newer map from the stream.",
+  "signs": [
+   "an older map came back",
+   "late: the alert"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     60
+    ],
+    [
+     "alert",
+     "31",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "slow",
+     3000
+    ],
+    [
+     "during_request",
+     1500
+    ],
+    [
+     "wait",
+     4
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     40
+    ],
+    [
+     "check"
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.9.0-stale",
+  "broken": "v0.8.0",
+  "fixed": "v0.9.0",
+  "bug": "Data was called stale for a minute while a healthy feed was quiet.",
+  "signs": [
+   "fresh data is called stale",
+   "stale while all is well"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     60
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     8000
+    ],
+    [
+     "check"
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.9.0-restart",
+  "broken": "v0.8.0",
+  "fixed": "v0.9.0",
+  "bug": "A restart lost the last minutes of the alert map.",
+  "signs": [
+   "an older map came back",
+   "a recent map did not come back",
+   "a map that never was"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     400
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     20
+    ],
+    [
+     "trouble",
+     "net",
+     "refused"
+    ],
+    [
+     "ha_down"
+    ],
+    [
+     "wait",
+     30
+    ],
+    [
+     "ha_up"
+    ],
+    [
+     "wait",
+     200
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.10.0-frame",
+  "broken": "v0.9.0",
+  "fixed": "v0.10.0",
+  "bug": "Several messages in one frame were read as a broken connection and lost.",
+  "signs": [
+   "late: the alert"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     200
+    ],
+    [
+     "batch",
+     3
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     300
+    ],
+    [
+     "check"
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.10.0-snapshot",
+  "broken": "v0.9.0",
+  "fixed": "v0.10.0",
+  "bug": "A saved map with an unreadable time stopped the setup.",
+  "signs": [
+   "setup failed"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     400
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "ha_down"
+    ],
+    [
+     "spoil",
+     "snapshot",
+     "2027-01-10T00:00:00"
+    ],
+    [
+     "ha_up"
+    ],
+    [
+     "wait",
+     60
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.10.0-journal",
+  "broken": "v0.9.0",
+  "fixed": "v0.10.0",
+  "bug": "A saved journal with an unreadable time stopped the setup, or every action that reads it.",
+  "signs": [
+   "setup failed",
+   "crashed"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     400
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     400
+    ],
+    [
+     "all_clear"
+    ],
+    [
+     "wait",
+     400
+    ],
+    [
+     "ha_down"
+    ],
+    [
+     "spoil",
+     "history",
+     "2027-01-10T00:00:00"
+    ],
+    [
+     "ha_up"
+    ],
+    [
+     "wait",
+     60
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.10.0-remove",
+  "broken": "v0.9.0",
+  "fixed": "v0.10.0",
+  "bug": "The saved map and journal stayed after the integration was removed.",
+  "signs": [
+   "files left after the integration was removed"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     400
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     400
+    ],
+    [
+     "remove"
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.10.0-empty",
+  "broken": "v0.9.0",
+  "fixed": "v0.10.0",
+  "bug": "Configure accepted an empty choice of regions.",
+  "signs": [
+   "an empty choice was accepted"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "regions",
+     []
+    ],
+    [
+     "wait",
+     60
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.10.0-issue",
+  "broken": "v0.9.0",
+  "fixed": "v0.10.0",
+  "bug": "A repair issue was raised while the fallback worked.",
+  "signs": [
+   "a repair issue while data arrives"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "trouble",
+     "ws",
+     "refused"
+    ],
+    [
+     "wait",
+     4000
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     200
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.11.0-retry",
+  "broken": "v0.10.0",
+  "fixed": "v0.11.0",
+  "bug": "A map that could not be saved was not saved again when the disk was well.",
+  "signs": [
+   "a recent map did not come back",
+   "an older map came back"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     700
+    ],
+    [
+     "disk",
+     false
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     400
+    ],
+    [
+     "disk",
+     true
+    ],
+    [
+     "wait",
+     1500
+    ],
+    [
+     "trouble",
+     "net",
+     "refused"
+    ],
+    [
+     "ha_down",
+     true
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "ha_up"
+    ],
+    [
+     "wait",
+     200
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.18.0-date",
+  "broken": "v0.17.0",
+  "fixed": "v0.18.0",
+  "bug": "A saved map with an impossible date stopped the setup.",
+  "signs": [
+   "setup failed"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     400
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "ha_down"
+    ],
+    [
+     "spoil",
+     "snapshot",
+     "2027-13-41T00:00:00+00:00"
+    ],
+    [
+     "ha_up"
+    ],
+    [
+     "wait",
+     60
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.11.0-unreadable",
+  "broken": "v0.10.0",
+  "fixed": "v0.11.0",
+  "bug": "A disk error while reading a saved file stopped the setup.",
+  "signs": [
+   "setup failed"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     400
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     400
+    ],
+    [
+     "readable",
+     false
+    ],
+    [
+     "ha_down"
+    ],
+    [
+     "ha_up"
+    ],
+    [
+     "wait",
+     200
+    ],
+    [
+     "readable",
+     true
+    ],
+    [
+     "wait",
+     700
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.11.0-quiet",
+  "broken": "v0.10.0",
+  "fixed": "v0.11.0",
+  "bug": "After a quiet night a restart did not restore the map: its age ran from the last change.",
+  "signs": [
+   "a recent map did not come back"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     60
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     26000
+    ],
+    [
+     "trouble",
+     "net",
+     "refused"
+    ],
+    [
+     "ha_down",
+     true
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "ha_up"
+    ],
+    [
+     "wait",
+     100
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.11.0-retry-after",
+  "broken": "v0.10.0",
+  "fixed": "v0.11.0",
+  "bug": "A server that asked to wait was asked again every minute.",
+  "signs": [
+   "asks again before Retry-After"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "trouble",
+     "http",
+     "limited"
+    ],
+    [
+     "trouble",
+     "siren",
+     "limited"
+    ],
+    [
+     "trouble",
+     "ws",
+     "refused"
+    ],
+    [
+     "wait",
+     1500
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.11.0-clock",
+  "broken": "v0.10.0",
+  "fixed": "v0.11.0",
+  "bug": "A change of the system clock changed the age of the data.",
+  "signs": [
+   "old data is called fresh",
+   "fresh data is called stale"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "skew",
+     7200
+    ],
+    [
+     "wait",
+     300
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.11.0-lag",
+  "broken": "v0.10.0",
+  "fixed": "v0.11.0",
+  "bug": "An automation started by the alert read the previous threat.",
+  "signs": [
+   "the threat lags behind the alert"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "all_clear"
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "alert",
+     "31",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     60
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.12.0-share",
+  "broken": "v0.11.0",
+  "fixed": "v0.12.0",
+  "bug": "A restart made the shares unknown for a day or a week.",
+  "signs": [
+   "a share unknown after a short gap"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     900
+    ],
+    [
+     "all_clear"
+    ],
+    [
+     "wait",
+     90000
+    ],
+    [
+     "alert",
+     "8",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     5
+    ],
+    [
+     "ha_down"
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "ha_up"
+    ],
+    [
+     "wait",
+     400
+    ],
+    [
+     "check"
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.12.0-silent",
+  "broken": "v0.11.0",
+  "fixed": "v0.12.0",
+  "bug": "After a silent connection the next one, silent too, hid alerts for 13 minutes again.",
+  "signs": [
+   "late: the alert"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "trouble",
+     "ws",
+     "silent"
+    ],
+    [
+     "wait",
+     1
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     760
+    ],
+    [
+     "alert",
+     "31",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     700
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.14.0-journal",
+  "broken": "v0.13.0",
+  "fixed": "v0.16.0",
+  "bug": "The journal was written every five minutes without news.",
+  "signs": [
+   "an unchanged journal was written again"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     400
+    ],
+    [
+     "all_clear"
+    ],
+    [
+     "wait",
+     6000
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.15.0-week",
+  "broken": "v0.14.0",
+  "fixed": "v0.15.0",
+  "bug": "A gap below one percent of the period made its share unknown.",
+  "signs": [
+   "a share unknown after a short gap"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     900
+    ],
+    [
+     "all_clear"
+    ],
+    [
+     "wait",
+     90000
+    ],
+    [
+     "alert",
+     "8",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     5
+    ],
+    [
+     "trouble",
+     "net",
+     "refused"
+    ],
+    [
+     "ha_down"
+    ],
+    [
+     "wait",
+     600
+    ],
+    [
+     "ha_up"
+    ],
+    [
+     "trouble",
+     "net",
+     "ok"
+    ],
+    [
+     "wait",
+     400
+    ],
+    [
+     "check"
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.16.0-share",
+  "broken": "v0.15.0",
+  "fixed": "v0.16.0",
+  "bug": "After a restart in a day-long alert the share went above 100 %.",
+  "signs": [
+   "an impossible share"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     90000
+    ],
+    [
+     "ha_down"
+    ],
+    [
+     "wait",
+     700
+    ],
+    [
+     "ha_up"
+    ],
+    [
+     "wait",
+     400
+    ],
+    [
+     "check"
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.17.0-flag",
+  "broken": "v0.16.0",
+  "fixed": "v0.17.0",
+  "bug": "A missing flag of a country threat was read as no threat.",
+  "signs": [
+   "a country threat that never was"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "threat",
+     "ballistics",
+     "active"
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "notes_damage",
+     "no_flags"
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     120
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.18.0-blueprint",
+  "broken": "v0.17.0",
+  "fixed": "v0.18.0",
+  "bug": "The notification blueprint repeated the last message after a reload.",
+  "signs": [
+   "the same notification twice"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     120
+    ],
+    [
+     "reload"
+    ],
+    [
+     "wait",
+     200
+    ],
+    [
+     "check"
+    ]
+   ],
+   "front": false,
+   "notify": true
+  }
+ },
+ {
+  "id": "0.18.0-millisecond",
+  "broken": "v0.17.0",
+  "fixed": "v0.18.0",
+  "bug": "Two events within one millisecond sent one notification.",
+  "signs": [
+   "an event without its notification"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     200
+    ],
+    [
+     "damage",
+     "lost"
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     1
+    ],
+    [
+     "batch",
+     3
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "red",
+     ""
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "check"
+    ]
+   ],
+   "front": false,
+   "notify": true
+  }
+ },
+ {
+  "id": "0.18.0-empty-notes",
+  "broken": "v0.17.0",
+  "fixed": "v0.18.0",
+  "bug": "An empty object of country threats kept their old status.",
+  "signs": [
+   "a country threat known without its flag"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "threat",
+     "ballistics",
+     "active"
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "notes_damage",
+     "empty"
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     120
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.18.0-launch",
+  "broken": "v0.17.0",
+  "fixed": "v0.18.0",
+  "bug": "A missing launch flag ended a launch, and it was announced again.",
+  "signs": [
+   "a country threat announced twice",
+   "wrong country threat",
+   "a country threat known without its flag"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "threat",
+     "strategic_aviation",
+     "active"
+    ],
+    [
+     "wait",
+     30
+    ],
+    [
+     "threat",
+     "strategic_aviation",
+     "launch"
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "notes_damage",
+     "no_launch_flags"
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     120
+    ],
+    [
+     "alert",
+     "31",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     60
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.18.0-mig-launch",
+  "broken": "v0.17.0",
+  "fixed": "v0.18.0",
+  "bug": "A frame without the MiG launch flag ended the launch, and it was announced again.",
+  "signs": [
+   "a country threat announced twice"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "threat",
+     "mig",
+     "active"
+    ],
+    [
+     "wait",
+     30
+    ],
+    [
+     "threat",
+     "mig",
+     "launch"
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "notes_damage",
+     "no_launch_flags"
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     120
+    ],
+    [
+     "alert",
+     "31",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     60
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.18.0-mig-flag",
+  "broken": "v0.17.0",
+  "fixed": "v0.18.0",
+  "bug": "A frame without the MiG flag ended the flight, and it was announced again.",
+  "signs": [
+   "a country threat announced twice"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "threat",
+     "mig",
+     "active"
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "notes_damage",
+     "no_mig_flag"
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     120
+    ],
+    [
+     "alert",
+     "31",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     60
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.18.0-journal-retry",
+  "broken": "v0.17.0",
+  "fixed": "v0.18.0",
+  "bug": "A failed write of the journal left an ended alert open.",
+  "signs": [
+   "the journal has not the end of an alert",
+   "wrong time of the all clear"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     700
+    ],
+    [
+     "disk",
+     false
+    ],
+    [
+     "all_clear"
+    ],
+    [
+     "wait",
+     400
+    ],
+    [
+     "disk",
+     true
+    ],
+    [
+     "wait",
+     1500
+    ],
+    [
+     "ha_down",
+     true
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "ha_up"
+    ],
+    [
+     "wait",
+     400
+    ],
+    [
+     "check"
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.18.0-journal-lost",
+  "broken": "v0.17.0",
+  "fixed": "v0.18.0",
+  "bug": "A journal that could not be read once was overwritten.",
+  "signs": [
+   "the journal lost an alert",
+   "the journal has not the start of an alert"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     700
+    ],
+    [
+     "all_clear"
+    ],
+    [
+     "wait",
+     700
+    ],
+    [
+     "readable",
+     false
+    ],
+    [
+     "ha_down"
+    ],
+    [
+     "ha_up"
+    ],
+    [
+     "wait",
+     700
+    ],
+    [
+     "readable",
+     true
+    ],
+    [
+     "wait",
+     900
+    ],
+    [
+     "alert",
+     "31",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     400
+    ],
+    [
+     "ha_down"
+    ],
+    [
+     "ha_up"
+    ],
+    [
+     "wait",
+     200
+    ],
+    [
+     "check"
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.18.0-duration",
+  "broken": "v0.17.0",
+  "fixed": "v0.18.0",
+  "bug": "The all clear told a duration that included a gap in the data.",
+  "signs": [
+   "an observed duration across a gap"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "alert",
+     "31",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     300
+    ],
+    [
+     "trouble",
+     "net",
+     "refused"
+    ],
+    [
+     "wait",
+     3000
+    ],
+    [
+     "replace",
+     "31",
+     "yellow"
+    ],
+    [
+     "wait",
+     3000
+    ],
+    [
+     "trouble",
+     "net",
+     "ok"
+    ],
+    [
+     "wait",
+     900
+    ],
+    [
+     "all_clear"
+    ],
+    [
+     "wait",
+     60
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.18.0-negative",
+  "broken": "v0.17.0",
+  "fixed": "v0.18.0",
+  "bug": "A clock set back made the observed duration negative.",
+  "signs": [
+   "a negative duration"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "skew",
+     -7200
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "all_clear"
+    ],
+    [
+     "wait",
+     60
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.18.0-new-install",
+  "broken": "v0.17.0",
+  "fixed": "v0.18.0",
+  "bug": "Statistics of a new installation began before its first data.",
+  "signs": [
+   "wrong share of today",
+   "wrong share in 24h"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     12000
+    ],
+    [
+     "trouble",
+     "net",
+     "ok"
+    ],
+    [
+     "wait",
+     400
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     7000
+    ],
+    [
+     "check"
+    ]
+   ],
+   "front": false,
+   "before": [
+    [
+     "trouble",
+     "net",
+     "refused"
+    ]
+   ]
+  }
+ },
+ {
+  "id": "0.18.0-districts",
+  "broken": "v0.17.0",
+  "fixed": "v0.18.0",
+  "bug": "Configure lost the districts of an oblast when the list came without them.",
+  "signs": [
+   "a map that never was",
+   "an older map came back",
+   "late: the alert"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "trouble",
+     "tree",
+     "partial"
+    ],
+    [
+     "regions",
+     [
+      "22",
+      "31"
+     ]
+    ],
+    [
+     "wait",
+     200
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     300
+    ],
+    [
+     "check"
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.18.0-replaced",
+  "broken": "v0.17.0",
+  "fixed": "v0.18.0",
+  "bug": "The first colour of an alert that replaced another in a gap was announced as an update.",
+  "signs": [
+   "announced as updated, not escalated"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "alert",
+     "31",
+     "AIR",
+     "red",
+     ""
+    ],
+    [
+     "wait",
+     300
+    ],
+    [
+     "trouble",
+     "net",
+     "refused"
+    ],
+    [
+     "wait",
+     2000
+    ],
+    [
+     "replace",
+     "31",
+     null
+    ],
+    [
+     "wait",
+     2000
+    ],
+    [
+     "trouble",
+     "net",
+     "ok"
+    ],
+    [
+     "wait",
+     900
+    ],
+    [
+     "alert",
+     "31",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     60
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.18.0-artillery",
+  "broken": "v0.17.0",
+  "fixed": "v0.18.0",
+  "bug": "An overlapping artillery alert suppressed an air alert's escalation.",
+  "signs": [
+   "announced as updated, not escalated",
+   "announced as threat_added, not escalated"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "alert",
+     "31",
+     "AIR",
+     "red",
+     ""
+    ],
+    [
+     "wait",
+     300
+    ],
+    [
+     "alert",
+     "31",
+     "ARTILLERY",
+     null,
+     ""
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "replace",
+     "31",
+     null
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "alert",
+     "31",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     60
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.18.0-reason",
+  "broken": "v0.17.0",
+  "fixed": "v0.18.0",
+  "bug": "A new reason rewrote the whole journal.",
+  "signs": [
+   "an unchanged journal was written again"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     "Дрони"
+    ],
+    [
+     "wait",
+     1000
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     "Ракети"
+    ],
+    [
+     "wait",
+     1000
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     "Дрони"
+    ],
+    [
+     "wait",
+     1000
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.18.0-twice",
+  "broken": "v0.17.0",
+  "fixed": "v0.18.0",
+  "bug": "A region listed twice lost the alert of its first record.",
+  "signs": [
+   "an older map came back",
+   "a map that never was",
+   "late: the alert"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "damage",
+     "twice"
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     120
+    ],
+    [
+     "check"
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.18.0-reload",
+  "broken": "v0.17.0",
+  "fixed": "v0.20.0",
+  "bug": "After a quick reload an older cached map switched a new alert off.",
+  "signs": [
+   "an older map came back"
+  ],
+  "life": {
+   "seed": 8,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     400
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     2
+    ],
+    [
+     "reload"
+    ],
+    [
+     "wait",
+     120
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.18.0-damaged",
+  "broken": "v0.17.0",
+  "fixed": "v0.18.0",
+  "bug": "After a damaged update the previous map stayed for up to 12 minutes.",
+  "signs": [
+   "late: the alert"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     400
+    ],
+    [
+     "damage",
+     "json"
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     500
+    ],
+    [
+     "check"
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.18.0-map-file",
+  "broken": "v0.17.0",
+  "fixed": "v0.18.0",
+  "bug": "The alert map was written every five minutes without news.",
+  "signs": [
+   "an unchanged map was written again"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     4000
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.20.0-drop",
+  "broken": "v0.19.0",
+  "fixed": "v0.20.0",
+  "bug": "A short drop of the connection hid an alert for up to 12 minutes.",
+  "signs": [
+   "late: the alert"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     400
+    ],
+    [
+     "drop"
+    ],
+    [
+     "wait",
+     0.2
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     400
+    ],
+    [
+     "check"
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.20.0-outage",
+  "broken": "v0.19.0",
+  "fixed": "v0.20.0",
+  "bug": "After an outage alerts came back only after five minutes.",
+  "signs": [
+   "late: the alert"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     400
+    ],
+    [
+     "trouble",
+     "net",
+     "refused"
+    ],
+    [
+     "wait",
+     9000
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     300
+    ],
+    [
+     "trouble",
+     "net",
+     "ok"
+    ],
+    [
+     "wait",
+     300
+    ],
+    [
+     "check"
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.20.0-coverage",
+  "broken": "v0.19.0",
+  "fixed": "v0.20.0",
+  "bug": "An oblast with an alert in every raion was called partly covered.",
+  "signs": [
+   "wrong coverage",
+   "late: coverage"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "parts",
+     "22",
+     "yellow"
+    ],
+    [
+     "wait",
+     120
+    ],
+    [
+     "check"
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.20.0-tile",
+  "broken": "v0.19.0",
+  "fixed": "v0.20.0",
+  "bug": "The country map striped an oblast with an alert in every raion.",
+  "signs": [
+   "wrong country map"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "parts",
+     "22",
+     "yellow"
+    ],
+    [
+     "wait",
+     120
+    ],
+    [
+     "check"
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.20.0-tree",
+  "broken": "v0.19.0",
+  "fixed": "v0.20.0",
+  "bug": "The coverage did not change when the list of regions had loaded.",
+  "signs": [
+   "wrong coverage",
+   "late: coverage",
+   "wrong coverage_by_type"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22"
+   ],
+   "steps": [
+    [
+     "wait",
+     60
+    ],
+    [
+     "parts",
+     "22",
+     "yellow"
+    ],
+    [
+     "wait",
+     100
+    ],
+    [
+     "trouble",
+     "tree",
+     "ok"
+    ],
+    [
+     "wait",
+     8000
+    ],
+    [
+     "check"
+    ]
+   ],
+   "front": false,
+   "saved_tree": false,
+   "before": [
+    [
+     "trouble",
+     "tree",
+     "error"
+    ]
+   ]
+  }
+ },
+ {
+  "id": "0.20.0-list",
+  "broken": "v0.19.0",
+  "fixed": "v0.20.0",
+  "bug": "An empty list from the official site cleared active alerts.",
+  "signs": [
+   "a map that never was",
+   "an older map came back"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     100
+    ],
+    [
+     "damage",
+     "list"
+    ],
+    [
+     "alert",
+     "31",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     200
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.20.0-older",
+  "broken": "v0.19.0",
+  "fixed": "v0.20.0",
+  "bug": "An older copy of the map replaced a newer one.",
+  "signs": [
+   "an older map came back",
+   "late: the alert"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     200
+    ],
+    [
+     "late"
+    ],
+    [
+     "all_clear"
+    ],
+    [
+     "wait",
+     200
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "next-tree",
+  "broken": "v0.20.0",
+  "fixed": null,
+  "bug": "A list of regions without the districts of an oblast replaced the good saved one.",
+  "signs": [
+   "a map that never was",
+   "an older map came back",
+   "late: the alert"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "trouble",
+     "tree",
+     "partial"
+    ],
+    [
+     "regions",
+     [
+      "31",
+      "22"
+     ]
+    ],
+    [
+     "wait",
+     200
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     300
+    ],
+    [
+     "check"
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "next-mig",
+  "broken": "v0.20.0",
+  "fixed": null,
+  "bug": "After a gap and a frame without the MiG launch flag the same launch was announced again.",
+  "signs": [
+   "a country threat announced twice"
+  ],
+  "life": {
+   "seed": 1,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "threat",
+     "mig",
+     "active"
+    ],
+    [
+     "wait",
+     30
+    ],
+    [
+     "threat",
+     "mig",
+     "launch"
+    ],
+    [
+     "wait",
+     100
+    ],
+    [
+     "trouble",
+     "net",
+     "refused"
+    ],
+    [
+     "wait",
+     1500
+    ],
+    [
+     "trouble",
+     "net",
+     "ok"
+    ],
+    [
+     "notes_damage",
+     "no_launch_flags"
+    ],
+    [
+     "wait",
+     300
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "alert",
+     "31",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     60
+    ]
+   ],
+   "front": false
+  }
+ },
+ {
+  "id": "0.11.0-days",
+  "broken": "v0.10.0",
+  "fixed": "v0.11.0",
+  "bug": "A day of 23 or 25 hours was counted as 24: the sums of a single day were right in every life tried.",
+  "signs": []
+ },
+ {
+  "id": "0.18.0-first-data",
+  "broken": "v0.17.0",
+  "fixed": "v0.18.0",
+  "bug": "After a restart without data the time since the last map was called covered: at most 15 minutes of a day.",
+  "signs": []
+ },
+ {
+  "id": "0.11.0-zone",
+  "broken": "v0.10.0",
+  "fixed": "v0.11.0",
+  "bug": "The same moment written in another way looked like a change of the alert: the services write it one way now.",
+  "signs": []
+ },
+ {
+  "id": "0.11.0-socket",
+  "broken": "v0.10.0",
+  "fixed": "v0.11.0",
+  "bug": "A cancelled connection left its socket and timer behind: the lives have no real sockets.",
+  "signs": []
+ },
+ {
+  "id": "0.18.0-cleared",
+  "broken": "v0.17.0",
+  "fixed": "v0.18.0",
+  "bug": "A change in one region made every region's last cleared sensor scan its history again: slow, but not visible.",
+  "signs": []
+ },
+ {
+  "id": "0.20.0-frozen",
+  "broken": "v0.19.0",
+  "fixed": "v0.20.0",
+  "bug": "The country map of an open page froze after Home Assistant restarted: the lives do not keep a page open.",
+  "signs": []
+ },
+ {
+  "id": "next-zero",
+  "broken": "v0.20.0",
+  "fixed": null,
+  "bug": "The share of a quiet day could be shown as -0.0 %: it needs gaps that add up to the day to the last digit of a float.",
+  "signs": []
+ }
+]
