@@ -216,8 +216,12 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
             "names": dict(snap.names) if snap is not None else {},
         }
 
-    async def async_save_now(self, _now: datetime | None = None) -> None:
+    async def async_save_now(self, _now: datetime | None = None, *, final: bool = False) -> None:
         """Persist changed content or a new five-minute confirmation checkpoint.
+
+        The final save before an unload or a stop keeps the last confirmation
+        however recent it is: a restored map that looks older than it is loses
+        to the older copy that the HTTP cache still serves.
 
         Driven by a fixed interval and by unload — deliberately NOT by the push
         path. `Store.async_delay_save` is a trailing debounce: every call moves
@@ -239,14 +243,10 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
             active = (snap.signature, snap.names)
             generation = self._saved_generation
             unchanged = generation is not None and active == self._saved_active
-            if (
-                unchanged
-                and self._saved_confirmed is not None
-                and 0
-                <= (confirmed - self._saved_confirmed).total_seconds()
-                < SAVE_DELAY_SECONDS
-            ):
-                return
+            if unchanged and self._saved_confirmed is not None:
+                unsaved = (confirmed - self._saved_confirmed).total_seconds()
+                if unsaved == 0 or (not final and 0 < unsaved < SAVE_DELAY_SECONDS):
+                    return
             try:
                 if unchanged:
                     await self._confirmation_store.async_save({

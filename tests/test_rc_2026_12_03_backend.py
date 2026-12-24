@@ -333,6 +333,21 @@ async def test_snapshot_fixed_timer_writes_only_small_checkpoints_on_quiet_trace
         ).isoformat()
 
 
+async def test_unload_saves_how_fresh_an_unchanged_map_was(
+    hass, enable_custom_integrations, hass_storage, freezer,
+):
+    """Otherwise the restored map looks older than the copy in the HTTP cache."""
+    freezer.move_to(T0)
+    entry, push = await _setup(hass, ENTRY_DATA)
+    push(_map())
+    await entry.runtime_data.async_save_now()
+    freezer.tick(timedelta(seconds=SAVE_DELAY_SECONDS - 60))
+    push(_map())
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    checkpoint = hass_storage[_confirmation_key(entry)]["data"]
+    assert checkpoint["confirmed_at"] == dt_util.utcnow().isoformat()
+
+
 async def test_restored_generation_needs_transport_confirmation_before_checkpoint(
     hass, enable_custom_integrations, hass_storage, freezer,
 ):

@@ -228,7 +228,7 @@ async def async_setup_entry(
         # A restart does not unload entries: without this the last few minutes
         # of the map and the journal were lost on every restart.
         await supervisor.stop()
-        await coordinator.async_save_now()
+        await coordinator.async_save_now(final=True)
         await coordinator.async_flush_history()
 
     entry.async_on_unload(
@@ -249,7 +249,7 @@ async def async_unload_entry(
     ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if ok:
         await entry.runtime_data.supervisor.stop()
-        await entry.runtime_data.async_save_now()
+        await entry.runtime_data.async_save_now(final=True)
         await entry.runtime_data.async_flush_history()
         ir.async_delete_issue(hass, DOMAIN, ISSUE_FEED_UNAVAILABLE)
         ir.async_delete_issue(hass, DOMAIN, ISSUE_COUNTRY_FEED_UNAVAILABLE)
