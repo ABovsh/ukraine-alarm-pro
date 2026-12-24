@@ -31,6 +31,8 @@ PUSHED, RECOVERED, PROXY, SILENT = 3.0, 150.0, 420.0, 960.0
 # A server that answered with errors is asked every five minutes at most.
 SPARED = 420.0
 STALE = 900.0
+# A map numbered lower than one just read waits a minute, and for the poll after it.
+HELD_BACK = 90.0
 # So long after a numbered map a copy from the proxy, which has no number, is held back.
 UNNUMBERED = 120.0
 # Staleness is looked at once a minute.
@@ -469,6 +471,8 @@ class Judge:
             if limit == PUSHED and any(changed < s.since for s in self.feed.sockets if s.subscribed and not s.closed):
                 # The stream opened after this change: the next push brings it, and that is the newest one.
                 allowed = max(self.feed.versions[-1].at - changed, 0) + PUSHED
+            if self._recounted(changed) and self._number_is_new(changed):
+                allowed = max(allowed, HELD_BACK)
             if waited <= allowed:
                 continue
             said, true = self.shown(rid), self.picture(self.newest, rid)
@@ -940,19 +944,29 @@ class Judge:
         """Seconds in which the journal may be wrong about the region."""
         return overlap(self._merged(self._unseen(rid) + self._lags()), lo, hi)
 
-    def _unseen(self, rid: str) -> list[tuple[float, float]]:
-        """Spans nobody watched: from one map to the next after a pause or a restart."""
+    def _unseen(self, rid: str, *, surely: bool = False) -> list[tuple[float, float]]:
+        """Spans nobody watched: from one map to the next after a pause or a restart.
+
+        `surely`: a restart counts from when Home Assistant last kept its files,
+        not from the map before: an open stream was quiet between the two.
+        """
         times = [at for at, _, _ in self.feed.good] + [self.now]
         found = [(a, b) for a, b in pairwise(times) if b - a > STALE]
         for start, end in self.off + [(start, end) for one, start, end in self.unwatched if one == rid]:
             after = next((at for at in times if at > end), self.now)
-            found.append((max((at for at in times if at <= start), default=start), after))
+            found.append((start if surely else max((at for at in times if at <= start), default=start), after))
         return found
 
     def _recounted(self, at: float) -> bool:
         """A lower number shows with the first change after it, and holds the messages back for a while."""
         firsts = (next((v.at for v in self.feed.versions if v.at > start), start) for start in self.recounts)
         return any(0 <= at - first <= RECOVERED for first in firsts)
+
+    def _number_is_new(self, at: float) -> bool:
+        """The number in use then had been read less than a minute before: a
+        lower one looks like a cached map for that minute."""
+        numbered = [(when, index) for when, index, source in self.feed.good if source != "siren" and when < at]
+        return bool(numbered) and at - min(when for when, index in numbered if index == numbered[-1][1]) < 60
 
     def _lags(self) -> list[tuple[float, float]]:
         """From each change to the map that brought it."""
@@ -1069,7 +1083,7 @@ class Judge:
         Hole by hole: each is measured by its longest possible length, so two
         short ones together prove nothing.
         """
-        holes = [overlap([span], lo, self.now) for span in self._merged(self._unseen(rid))]
+        holes = [overlap([span], lo, self.now) for span in self._merged(self._unseen(rid, surely=True))]
         if said.get("quality") == "complete" and (hole := max(holes, default=0)) > STALE + RECOVERED:
             self.fail("a period with a hole is called complete", rid, name, round(hole))
 
