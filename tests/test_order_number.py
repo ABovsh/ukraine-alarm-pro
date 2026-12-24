@@ -1,6 +1,7 @@
 """The feed numbers its maps: an older one never replaces a newer one, and never for long."""
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 
@@ -164,6 +165,20 @@ def test_a_publication_too_holds_back_maps_without_a_number(sup, clock):
 def test_a_feed_without_numbers_works_as_before(sup, clock):
     for snap in (_snap(None), _snap(None, "31")):
         assert _http(sup, clock, snap)
+
+
+@pytest.mark.parametrize(
+    ("source", "guard"),
+    [("official_http", HTTP_MAP_MAX_LAG_SECONDS), ("siren", supervisor_module.UNNUMBERED_MAP_GUARD_SECONDS)],
+)
+def test_without_numbers_a_cached_answer_cannot_undo_a_publication(sup, clock, source, guard):
+    """The stream drops right after an alert, and polling starts with the cache."""
+    sup._poll = SimpleNamespace(source=source)
+    sup._accept_ws(_snap(None, "31"))
+    clock["t"] += guard - 1
+    assert not _http(sup, clock, _snap(None))
+    clock["t"] += 1
+    assert _http(sup, clock, _snap(None))
 
 
 async def test_polling_skips_an_older_answer_and_goes_on():

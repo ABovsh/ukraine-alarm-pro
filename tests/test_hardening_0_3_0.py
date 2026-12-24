@@ -16,6 +16,7 @@ from homeassistant.helpers import entity_registry as er
 from test_entities import _setup
 from test_ws_transport import FakeAlarmServer
 
+from custom_components.ukraine_alarm_pro.api import supervisor as supervisor_module
 from custom_components.ukraine_alarm_pro.api.errors import TransportError
 from custom_components.ukraine_alarm_pro.api.supervisor import TransportSupervisor
 from custom_components.ukraine_alarm_pro.api.ws import WsTransport
@@ -96,8 +97,10 @@ async def test_seed_is_skipped_when_the_websocket_delivers_first():
     await sup.stop()
 
 
-async def test_quiet_feed_is_not_mistaken_for_a_dead_websocket():
+async def test_quiet_feed_is_not_mistaken_for_a_dead_websocket(monkeypatch):
     """A poll that agrees with the last push proves the country is simply calm."""
+    # A real check waits longer than any cache; here it does not.
+    monkeypatch.setattr(supervisor_module, "HTTP_MAP_MAX_LAG_SECONDS", 0)
     ws, poll = SilentWs(snap=SNAP_A), Poll(snap=SNAP_A)
     sup = _sup(ws, poll, stale_after=0.03, watchdog_interval=0.02)
     updates = []
@@ -132,7 +135,9 @@ async def test_cross_check_ignores_how_each_source_lists_calm_regions():
     await sup.stop()
 
 
-async def test_watchdog_reconnects_when_poll_proves_the_websocket_missed_updates():
+async def test_watchdog_reconnects_when_poll_proves_the_websocket_missed_updates(monkeypatch):
+    # A real check waits longer than any cache; here it does not.
+    monkeypatch.setattr(supervisor_module, "HTTP_MAP_MAX_LAG_SECONDS", 0)
     ws, poll = SilentWs(snap=SNAP_A), Poll(snap=SNAP_B)
     sup = _sup(ws, poll, stale_after=0.03, watchdog_interval=0.02)
     updates = []

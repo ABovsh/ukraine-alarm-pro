@@ -3196,5 +3196,154 @@
   "fixed": null,
   "bug": "The share of a quiet day could be shown as -0.0 %: it needs gaps that add up to the day to the last digit of a float.",
   "signs": []
+ },
+ {
+  "id": "next-unnumbered",
+  "broken": "v0.20.0",
+  "fixed": null,
+  "bug": "Without map numbers, polling after a lost stream took an older map from the cache: an all-clear during an alert.",
+  "signs": [
+   "an older map came back"
+  ],
+  "life": {
+   "before": [],
+   "seed": 20811808,
+   "regions": [
+    "12",
+    "149",
+    "564"
+   ],
+   "steps": [
+    [
+     "wait",
+     5
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "wait",
+     5
+    ],
+    [
+     "wait",
+     34.7
+    ],
+    [
+     "regions",
+     [
+      "12",
+      "149",
+      "22",
+      "31",
+      "564"
+     ]
+    ],
+    [
+     "wait",
+     5
+    ],
+    [
+     "alert",
+     "1286",
+     "AIR",
+     "yellow"
+    ],
+    [
+     "wait",
+     28.6
+    ],
+    [
+     "trouble",
+     "ws",
+     "refused"
+    ],
+    [
+     "trouble",
+     "http",
+     "limited"
+    ],
+    [
+     "wait",
+     60
+    ]
+   ],
+   "notify": false,
+   "numbered": false,
+   "echo": true,
+   "front": true,
+   "saved_tree": true,
+   "start": 1806116721
+  }
+ },
+ {
+  "id": "next-unnumbered-return",
+  "broken": "v0.20.0",
+  "fixed": null,
+  "bug": "The same the other way: an ended alert came back for a minute.",
+  "signs": [
+   "an older map came back"
+  ],
+  "life": {
+   "before": [],
+   "seed": 20812094,
+   "regions": [
+    "22"
+   ],
+   "steps": [
+    [
+     "wait",
+     310.0
+    ],
+    [
+     "wait",
+     26.6
+    ],
+    [
+     "wait",
+     5
+    ],
+    [
+     "wait",
+     7.5
+    ],
+    [
+     "wait",
+     5
+    ],
+    [
+     "alert",
+     "22",
+     "AIR",
+     "red"
+    ],
+    [
+     "wait",
+     11.1
+    ],
+    [
+     "all_clear"
+    ],
+    [
+     "check"
+    ],
+    [
+     "trouble",
+     "ws",
+     "refused"
+    ],
+    [
+     "wait",
+     60
+    ]
+   ],
+   "notify": true,
+   "numbered": false,
+   "echo": false,
+   "front": true,
+   "saved_tree": true,
+   "start": 1824888720
+  }
  }
 ]

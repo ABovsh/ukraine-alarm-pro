@@ -21,6 +21,7 @@ from ..const import (
 )
 from ..models import Snapshot
 from .errors import LostPublication, TransportError, Unreachable
+from .poll import SOURCE_SIREN
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -208,11 +209,17 @@ class TransportSupervisor:
         """An HTTP answer that could predate the current map.
 
         Two numbers settle it. Between a numbered map and one without only time
-        does; a feed that never had numbers is ordered by our requests alone.
+        does. In a feed that never had numbers our requests order the HTTP
+        answers, and only time tells them from a publication.
         """
-        if self._order is None:
-            return False
         requested = self._http_started_at
+        if self._order is None:
+            lag = (
+                UNNUMBERED_MAP_GUARD_SECONDS
+                if self.poll_source == SOURCE_SIREN
+                else HTTP_MAP_MAX_LAG_SECONDS
+            )
+            return requested - self._published_at < lag
         if snap.order is None:
             newest = max(self._published_at, self._numbered_at)
             return requested - newest < UNNUMBERED_MAP_GUARD_SECONDS
