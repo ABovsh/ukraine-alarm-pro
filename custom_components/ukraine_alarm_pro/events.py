@@ -215,10 +215,8 @@ class AlertEventHub:
             ):
                 # Across a gap the declaration changed: the alert that started
                 # then may have ended, so its start is no longer this one's.
-                since = self._since[region_id] = (since[0], False)
-            if since is not None and since[1] and _before(observed_at, since[0]):
-                # The wall clock went back: an elapsed time would be negative.
-                since = self._since[region_id] = (since[0], False)
+                self._since[region_id] = (since[0], False)
+            since = self._checked_since(region_id, observed_at)
             if current.active and since is None:
                 self._since[region_id] = (observed_at, event_type == EVENT_STARTED)
             elif not current.active:
@@ -237,6 +235,14 @@ class AlertEventHub:
         self.bootstrapped = True
         self.stale_announced = False
 
+    def _checked_since(self, region_id: str, observed_at: str) -> tuple[str, bool] | None:
+        """When the active period was first seen, unknown once the clock went back."""
+        since = self._since.get(region_id)
+        if since is not None and since[1] and _before(observed_at, since[0]):
+            # The wall clock went back: an elapsed time would be negative.
+            since = self._since[region_id] = (since[0], False)
+        return since
+
     def announce_stale(self, names: dict[str, str], *, observed_at: str) -> None:
         """Tell each region once that its last known state is no longer live."""
         if self.stale_announced or not self.bootstrapped:
@@ -250,7 +256,7 @@ class AlertEventHub:
                 region_id,
                 name,
                 EVENT_DATA_STALE,
-                since=self._since.get(region_id),
+                since=self._checked_since(region_id, observed_at),
                 origin=ORIGIN_LIVE,
                 observed_at=observed_at,
                 previous=state,

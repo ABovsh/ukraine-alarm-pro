@@ -25,6 +25,8 @@ SOURCE_SIREN = "siren"
 # limit; the preferred one is probed again at most this often.
 SWITCH_AFTER_FAILURES = 2
 RETRY_PREFERRED_SECONDS = 600.0
+# While the source in use fails too, there is no map at all: probe sooner.
+RETRY_PREFERRED_ALONE_SECONDS = 60.0
 
 
 class PollTransport:
@@ -127,6 +129,11 @@ class ChainedPollTransport:
     def source(self) -> str:
         return self._sources[self._current].source
 
+    @property
+    def _probe_after(self) -> float:
+        """How long to leave the preferred source alone."""
+        return RETRY_PREFERRED_ALONE_SECONDS if self._failures else RETRY_PREFERRED_SECONDS
+
     def _use(self, index: int) -> None:
         self._current = index
         self._failures = 0
@@ -135,7 +142,7 @@ class ChainedPollTransport:
             self.on_switch()
 
     async def fetch(self) -> Snapshot:
-        if self._current and time.monotonic() - self._probed_at >= RETRY_PREFERRED_SECONDS:
+        if self._current and time.monotonic() - self._probed_at >= self._probe_after:
             self._probed_at = time.monotonic()
             try:
                 snap = await self._sources[0].fetch()
@@ -153,7 +160,7 @@ class ChainedPollTransport:
                 # This source's cooldown must not postpone probing the preferred
                 # one. Each transport still enforces its own Retry-After.
                 probe_in = max(
-                    1.0, RETRY_PREFERRED_SECONDS - (time.monotonic() - self._probed_at)
+                    1.0, self._probe_after - (time.monotonic() - self._probed_at)
                 )
                 raise RateLimited(min(err.retry_after, probe_in)) from err
             if last or (

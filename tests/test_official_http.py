@@ -300,21 +300,22 @@ async def test_siren_retry_after_does_not_delay_the_preferred_probe(clock, offic
             ])
             supervisor = TransportSupervisor(ws=AsyncMock(), poll=chain)
             assert await supervisor._fetch_poll("seed") is None
-            # The supervisor uses this pause for both seed and fallback polling.
-            assert supervisor._next_seed_delay(0) == 600
+            # The supervisor uses this pause for both seed and fallback polling:
+            # with no working source the preferred one is due in a minute.
+            assert supervisor._next_seed_delay(0) == 60
             assert [len(seen[path]) for path in ("/mapUpdate", "/alerts")] == [1, 1]
-            clock[0] += 300
+            clock[0] += 30
             assert await supervisor._fetch_poll("cross-check") is None
-            assert supervisor._poll_retry_after == 300
+            assert supervisor._poll_retry_after == 30
             assert [len(seen[path]) for path in ("/mapUpdate", "/alerts")] == [1, 1]
-            clock[0] += 300
+            clock[0] += 30
             snapshot = await supervisor._fetch_poll("seed")
-            if official_retry > 600:
+            if official_retry > 60:
                 # Waking to probe must still respect each server's own cooldown.
                 assert snapshot is None
-                assert supervisor._next_seed_delay(1) == 600
+                assert supervisor._next_seed_delay(1) == 120  # its own second pause
                 assert len(seen["/mapUpdate"]) == 1
-                clock[0] += official_retry - 600
+                clock[0] += official_retry - 60
                 snapshot = await supervisor._fetch_poll("seed")
             assert snapshot.signature == OK_OFFICIAL.signature
             assert chain.source == SOURCE_OFFICIAL

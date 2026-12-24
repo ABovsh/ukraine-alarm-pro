@@ -3345,5 +3345,106 @@
    "saved_tree": true,
    "start": 1824888720
   }
+ },
+ {
+  "id": "next-negative-duration-when-stale",
+  "broken": "v0.20.0",
+  "fixed": null,
+  "bug": "The stale-data event gave a start later than its own time after the clock went back during an alert.",
+  "signs": [
+   "a negative duration"
+  ],
+  "life": {
+   "seed": 71034,
+   "regions": [
+    "31",
+    "27",
+    "90"
+   ],
+   "steps": [
+    [
+     "regions",
+     [
+      "22",
+      "27",
+      "31",
+      "90"
+     ]
+    ],
+    [
+     "alert",
+     "1301",
+     "AIR",
+     "red"
+    ],
+    [
+     "wait",
+     400
+    ],
+    [
+     "skew",
+     -7200
+    ],
+    [
+     "trouble",
+     "net",
+     "refused"
+    ],
+    [
+     "wait",
+     1800
+    ]
+   ],
+   "numbered": false
+  }
+ },
+ {
+  "id": "next-official-map-left-alone",
+  "broken": "v0.20.0",
+  "fixed": null,
+  "bug": "When both sources failed at a start, no alert was shown for up to 12 minutes after the official map worked again.",
+  "signs": [
+   "no state at all"
+  ],
+  "life": {
+   "before": [],
+   "seed": 91227184,
+   "regions": [
+    "22",
+    "124",
+    "31"
+   ],
+   "steps": [
+    [
+     "trouble",
+     "http",
+     "error"
+    ],
+    [
+     "trouble",
+     "siren",
+     "error"
+    ],
+    [
+     "wait",
+     100
+    ],
+    [
+     "trouble",
+     "http",
+     "ok"
+    ],
+    [
+     "wait",
+     1800.0
+    ]
+   ],
+   "notify": true,
+   "numbered": true,
+   "echo": false,
+   "front": true,
+   "saved_tree": false,
+   "start": 1801347420
+  }
  }
 ]
