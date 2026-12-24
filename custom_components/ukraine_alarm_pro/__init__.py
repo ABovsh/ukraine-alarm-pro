@@ -52,7 +52,7 @@ from .history import (
 )
 from .journal import async_register_journal
 from .models import Snapshot
-from .regions import async_load_saved_tree
+from .regions import async_load_saved_tree, lacks_districts
 from .store import CheckedStore
 from .support import async_register_support_summary
 
@@ -345,14 +345,19 @@ def _async_schedule_region_cache_refresh(
 def _async_schedule_descendant_backfill(
     hass: HomeAssistant, entry: UkraineAlarmProConfigEntry, session
 ) -> None:
-    """Upgrade entries created before descendants were stored, off the hot path.
+    """Complete regions stored without their descendants, off the hot path.
+
+    Entries of early versions have none, and neither has an oblast that was
+    chosen from a damaged list.
 
     Runs in the background: the region endpoint is a volunteer-run proxy with a
     30 s timeout, and waiting for it would add that delay to every restart for
     as long as it stays unreachable.
     """
     regions: dict[str, dict[str, Any]] = entry.data.get(CONF_REGIONS, {})
-    if not regions or all("descendants" in info for info in regions.values()):
+    if not regions or not any(
+        "descendants" not in info or lacks_districts(info) for info in regions.values()
+    ):
         return
     entry.async_create_background_task(
         hass,
@@ -389,7 +394,7 @@ async def _async_backfill_descendants(
         return
 
     updated = {
-        rid: {**info, "descendants": flat.get(rid, {}).get("descendants", [])}
+        rid: {**info, "descendants": flat.get(rid, info).get("descendants", [])}
         for rid, info in regions.items()
     }
     hass.config_entries.async_update_entry(

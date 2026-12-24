@@ -30,11 +30,14 @@ TREE = {"states": [
         {"regionId": "1112", "regionName": "Ізюмський район"},
         {"regionId": "126", "regionName": "Богодухівський район"}]},
     {"regionId": "1293", "regionName": "м. Харків та Харківська територіальна громада"},
-    {"regionId": "12", "regionName": "Запорізька область"},
+    {"regionId": "12", "regionName": "Запорізька область", "regionChildIds": [
+        {"regionId": "146", "regionName": "Василівський район"}]},
     {"regionId": "564", "regionName": "м. Запоріжжя"},
-    {"regionId": "17", "regionName": "Миколаївська область"},
+    {"regionId": "17", "regionName": "Миколаївська область", "regionChildIds": [
+        {"regionId": "96", "regionName": "Баштанський район"}]},
     {"regionId": "926", "regionName": "м. Миколаїв"},
-    {"regionId": "27", "regionName": "Львівська область"},
+    {"regionId": "27", "regionName": "Львівська область", "regionChildIds": [
+        {"regionId": "92", "regionName": "Шептицький район"}]},
     {"regionId": "0", "regionName": "Тестовий регіон"},
 ]}
 FLAT = validate_region_tree(TREE)
@@ -336,7 +339,7 @@ async def test_partial_tree_must_not_clear_monitored_community(
 ):
     # MAP-07: the current tree has lost the monitored community's branch.
     partial = {"states": [
-        {"regionId": "14", "regionName": node["regionName"]} if node["regionId"] == "14"
+        {**node, "regionChildIds": node["regionChildIds"][1:]} if node["regionId"] == "14"
         else node for node in COMPLETE_TREE["states"]
     ]}
     entry, push, client = await _subscribe(hass, hass_ws_client, hass_storage, tree=partial)

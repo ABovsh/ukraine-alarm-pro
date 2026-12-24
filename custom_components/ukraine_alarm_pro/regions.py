@@ -53,11 +53,20 @@ async def async_fetch_regions(session: aiohttp.ClientSession) -> dict[str, Any]:
         raise TransportError(f"regions fetch failed: {err}") from err
 
 
+def lacks_districts(info: dict[str, Any]) -> bool:
+    """An oblast without districts: every real one has them, cities do not.
+
+    Chosen like this, it would silently miss the alerts of its districts.
+    """
+    return not info.get("ancestors") and not info.get("descendants") and info.get("name", "").endswith(" область")
+
+
 def validate_region_tree(tree: Any) -> dict[str, dict[str, Any]]:
     """Flatten a tree that is fully usable, or raise ValueError.
 
-    Rejected: wrong types, missing or ambiguous ids, cycles, excessive depth
-    and an empty tree — each would silently drop regions from the choice.
+    Rejected: wrong types, missing or ambiguous ids, cycles, excessive depth,
+    an empty tree and an oblast without districts — each would silently drop
+    regions from the choice.
     """
     if not isinstance(tree, dict) or not isinstance(tree.get("states"), list):
         raise ValueError("region tree has no list of states")  # noqa: TRY004
@@ -100,20 +109,9 @@ def validate_region_tree(tree: Any) -> dict[str, dict[str, Any]]:
             flat[info["ancestors"][0]]["children"].append(rid)
         for ancestor in info["ancestors"]:
             flat[ancestor]["descendants"].append(rid)
+    if lost := [rid for rid, info in flat.items() if lacks_districts(info)]:
+        raise ValueError(f"region tree has no districts for {', '.join(lost)}")
     return flat
-
-
-def _reject_lost_districts(
-    flat: dict[str, dict[str, Any]], known: dict[str, dict[str, Any]]
-) -> None:
-    """Refuse a list in which an oblast has lost all its districts.
-
-    An oblast chosen from it would silently miss their alerts. Smaller changes
-    pass: districts and hromadas do get merged and renamed.
-    """
-    for rid, info in known.items():
-        if info["children"] and not info["ancestors"] and not flat.get(rid, {}).get("children"):
-            raise ValueError(f"region tree has lost the districts of region {rid}")
 
 
 def _store(hass: HomeAssistant) -> Store:
@@ -152,13 +150,11 @@ async def async_get_region_tree(
     Raises TransportError only when neither is usable.
     """
     fetch = fetch or async_fetch_regions
-    cached = await _async_load_cache(hass)
     try:
         tree = await fetch(async_get_clientsession(hass))
         flat = validate_region_tree(tree)
-        if cached is not None:
-            _reject_lost_districts(flat, cached[0])
     except (TransportError, ValueError) as err:
+        cached = await _async_load_cache(hass)
         if cached is None:
             raise TransportError(f"no usable region tree: {err}") from err
         _LOGGER.info("Region tree unavailable (%s); using the saved copy", err)

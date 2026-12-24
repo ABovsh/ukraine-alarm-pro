@@ -112,6 +112,11 @@ def _without_the_oblast():
     return tree
 
 
+async def test_a_list_without_an_oblasts_districts_is_refused_without_a_copy_too(hass: HomeAssistant):
+    with patch(FETCH, return_value=_without_districts()), pytest.raises(TransportError):
+        await async_get_region_tree(hass)
+
+
 @pytest.mark.parametrize("damaged", [_without_districts, _without_the_oblast])
 async def test_a_list_without_an_oblasts_districts_does_not_replace_a_good_cache(
     hass: HomeAssistant, damaged

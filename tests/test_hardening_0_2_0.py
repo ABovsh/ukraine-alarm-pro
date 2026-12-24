@@ -390,12 +390,13 @@ async def test_second_entry_is_refused(hass: HomeAssistant, enable_custom_integr
 # --- migration of entries created before descendants existed -----------------
 
 
-async def test_setup_backfills_descendants_for_legacy_entries(
-    hass: HomeAssistant, enable_custom_integrations
+@pytest.mark.parametrize("stored", [{}, {"descendants": []}], ids=["legacy", "chosen from a damaged list"])
+async def test_setup_backfills_descendants_of_an_oblast_without_them(
+    hass: HomeAssistant, enable_custom_integrations, stored
 ):
     entry = MockConfigEntry(
         domain=DOMAIN,
-        data={"regions": {"14": {"name": "Сумська область", "ancestors": []}}},
+        data={"regions": {"14": {"name": "Сумська область", "ancestors": [], **stored}}},
         entry_id="legacy",
     )
     entry.add_to_hass(hass)

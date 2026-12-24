@@ -7,7 +7,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### 🐛 Fixed
 
-- **A damaged list of regions no longer replaces the saved one.** An oblast sent without its raions stopped showing their alerts until the next good list; now the saved list stays in use.
+- **An oblast always gets the alerts of its raions.** If the list of regions came damaged, an oblast chosen from it could miss them for good. Such a list is now refused, and oblasts already affected repair themselves.
 - **The same MiG-31K launch is no longer announced twice.** It could repeat after a connection drop, when the first message after it left out the launch.
 - **A quiet day no longer shows its alert share as -0.0 %.** This happened on days with short gaps in the data.
 
