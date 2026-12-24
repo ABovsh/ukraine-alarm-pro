@@ -1086,7 +1086,8 @@ def _covered_share(
     # The union counts a gap inside an episode once. Subtracting all gaps
     # leaves exactly the alert time that was actually covered.
     active = seconds_since_start(_union(alerts + gaps) if gaps else alerts) - missing
-    return round(100 * active / covered, 1)
+    # Two sums of the same seconds can differ in their last digit: never below zero.
+    return round(100 * max(active, 0.0) / covered, 1)
 
 
 def _union(spans: list[tuple[datetime, datetime]]) -> list[tuple[datetime, datetime]]:

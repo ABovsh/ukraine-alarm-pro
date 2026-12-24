@@ -121,7 +121,7 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
         self._health_listeners: list = []
         self._mig_monotonic: float | None = None
         self._mig: MigState | None = None
-        self._mig_announced: str | None = None
+        self._mig_announced: MigState | None = None
         self._mig_event_listeners: list = []
         self._country: dict[str, CountryThreat] | None = None
         self._country_announced: dict[str, str] = {}
@@ -357,7 +357,7 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
             self.async_update_percentages(region_ids=None if clock_jump else affected)
         self.changed_regions = None
         if snap.mig is not None and self._mig is not None:
-            self._publish_mig_event(self._mig)
+            self._publish_mig_event(self._mig, launch_known=snap.mig_launch_known)
         if snap.country is not None and self.supervisor.mode == MODE_WS:
             self._publish_country_events(snap.country, previous_country or {})
         if was_stale:
@@ -390,18 +390,24 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
         return changed
 
     @callback
-    def _publish_mig_event(self, mig: MigState) -> None:
+    def _publish_mig_event(self, mig: MigState, *, launch_known: bool) -> None:
         """Publish a transition after its sensor state is up to date.
 
         The first status of a run is no transition: a flight already under way
         at start-up must not be announced again after every restart.
         """
-        previous = self._mig_announced
-        self._mig_announced = mig.status
-        if previous is None or previous == mig.status:
+        announced = self._mig_announced
+        if (
+            announced is not None and announced.status == "launch" and not launch_known
+            and (mig.airfield, mig.since) == (announced.airfield, announced.since)
+        ):
+            # The same flight without its launch flag: the launch stays announced.
+            return
+        self._mig_announced = mig
+        if announced is None or announced.status == mig.status:
             return
         # A launch flag going down mid-flight is not a new take-off.
-        if previous == "launch" and mig.status == "takeoff":
+        if announced.status == "launch" and mig.status == "takeoff":
             return
         event_type = "cleared" if mig.status == "none" else mig.status
         for listener in tuple(self._mig_event_listeners):

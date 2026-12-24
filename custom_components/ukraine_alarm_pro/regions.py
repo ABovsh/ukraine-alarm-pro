@@ -103,6 +103,19 @@ def validate_region_tree(tree: Any) -> dict[str, dict[str, Any]]:
     return flat
 
 
+def _reject_lost_districts(
+    flat: dict[str, dict[str, Any]], known: dict[str, dict[str, Any]]
+) -> None:
+    """Refuse a list in which an oblast has lost all its districts.
+
+    An oblast chosen from it would silently miss their alerts. Smaller changes
+    pass: districts and hromadas do get merged and renamed.
+    """
+    for rid, info in known.items():
+        if info["children"] and not info["ancestors"] and not flat.get(rid, {}).get("children"):
+            raise ValueError(f"region tree has lost the districts of region {rid}")
+
+
 def _store(hass: HomeAssistant) -> Store:
     return Store(hass, REGION_CACHE_VERSION, REGION_CACHE_KEY)
 
@@ -139,11 +152,13 @@ async def async_get_region_tree(
     Raises TransportError only when neither is usable.
     """
     fetch = fetch or async_fetch_regions
+    cached = await _async_load_cache(hass)
     try:
         tree = await fetch(async_get_clientsession(hass))
         flat = validate_region_tree(tree)
+        if cached is not None:
+            _reject_lost_districts(flat, cached[0])
     except (TransportError, ValueError) as err:
-        cached = await _async_load_cache(hass)
         if cached is None:
             raise TransportError(f"no usable region tree: {err}") from err
         _LOGGER.info("Region tree unavailable (%s); using the saved copy", err)

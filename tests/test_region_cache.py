@@ -99,6 +99,32 @@ async def test_malformed_response_does_not_replace_a_good_cache(hass: HomeAssist
     assert "703" in flat
 
 
+def _without_districts():
+    tree = copy.deepcopy(REGIONS_TREE)
+    tree["states"][0]["regionChildIds"] = []
+    return tree
+
+
+def _without_the_oblast():
+    tree = copy.deepcopy(REGIONS_TREE)
+    tree["states"][0]["regionId"] = "4"
+    tree["states"][0]["regionChildIds"] = []
+    return tree
+
+
+@pytest.mark.parametrize("damaged", [_without_districts, _without_the_oblast])
+async def test_a_list_without_an_oblasts_districts_does_not_replace_a_good_cache(
+    hass: HomeAssistant, damaged
+):
+    """An oblast chosen from such a list would miss the alerts of its districts."""
+    with patch(FETCH, return_value=REGIONS_TREE):
+        await async_get_region_tree(hass)
+    with patch(FETCH, return_value=damaged()):
+        flat, cached_at = await async_get_region_tree(hass)
+    assert flat["14"]["descendants"] == ["75", "703"]
+    assert cached_at is not None
+
+
 async def test_no_cache_and_no_network_raises(hass: HomeAssistant):
     with patch(FETCH, side_effect=TransportError("down")), pytest.raises(TransportError):
         await async_get_region_tree(hass)

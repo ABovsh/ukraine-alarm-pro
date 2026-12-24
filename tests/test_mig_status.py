@@ -120,6 +120,33 @@ async def test_events_fire_on_real_transitions_only(hass: HomeAssistant, enable_
     assert fired == ["launch", "cleared", "takeoff"]
 
 
+async def test_a_launch_is_not_announced_again_after_a_gap_and_a_missing_launch_flag(
+    hass: HomeAssistant, enable_custom_integrations
+):
+    """After a gap the sensor has no status to keep, but the launch was announced."""
+    entry, push = await _setup(hass)
+    launch = _feed([TAKEOFF], rockets=True)
+    push(parse_alert_payload(_feed([TAKEOFF])))
+    push(parse_alert_payload(launch))
+    await hass.async_block_till_done()
+    fired = _events(hass)
+    entry.runtime_data.handle_mode_change("polling")
+    damaged = _feed([TAKEOFF])
+    del damaged["mapNotifications"]["migRockets"]
+    push(parse_alert_payload(damaged))
+    await hass.async_block_till_done()
+    assert hass.states.get(STATUS).state == "takeoff"
+    push(parse_alert_payload(launch))
+    await hass.async_block_till_done()
+    assert hass.states.get(STATUS).state == "launch"
+    assert fired == []
+    # Another flight is news, whatever is known about the one before it.
+    push(parse_alert_payload(_feed([{**TAKEOFF, "startDate": "2026-11-01T15:00:00Z"}])))
+    push(parse_alert_payload(_feed([{**TAKEOFF, "startDate": "2026-11-01T15:00:00Z"}], rockets=True)))
+    await hass.async_block_till_done()
+    assert fired == ["launch"]
+
+
 async def test_a_feed_without_mig_data_keeps_the_live_status(hass: HomeAssistant, enable_custom_integrations):
     """The watchdog's cross-check reads the polling endpoint every 15 quiet
     minutes while the socket stays up: it must not blank the status or re-announce."""

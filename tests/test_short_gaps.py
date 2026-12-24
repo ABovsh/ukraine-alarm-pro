@@ -10,8 +10,11 @@ ending across it hides nothing: it is bridged. Anything else stays a gap.
 """
 
 from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 
 from test_alert_history import FakeStore, _hist, _payload
+
+from custom_components.ukraine_alarm_pro.history import _covered_share
 
 T0 = datetime(2026, 10, 18, 12, tzinfo=UTC)
 DAY = 86400
@@ -114,3 +117,10 @@ async def test_alert_that_cleared_right_before_the_restart_is_bridged():
     result = history.rolling("31", DAY)
     assert result["coverage_complete"] is True
     assert result["percentage"] == 2.1
+
+
+def test_a_quiet_day_with_adjoining_gaps_has_no_negative_zero():
+    """Rounding of the sums gave -0.0, and the card showed "-0.0 %"."""
+    marks = [T0 + timedelta(seconds=second) for second in (0, 73.9, 156.1, 179.6)]
+    share = _covered_share([], list(pairwise(marks)), T0, T0 + timedelta(days=1))
+    assert str(share) == "0.0"
