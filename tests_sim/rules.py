@@ -581,7 +581,8 @@ class Judge:
         if len(open_ones) > 1 and self.now - max(self.trouble, self.session) > 10:
             self.fail("a connection was left open", len(open_ones))
         for kind in ("official", "siren"):
-            if getattr(self.feed, "http" if kind == "official" else kind) == "limited":
+            # Without a network the answer that asks to wait never arrives.
+            if self.feed.net == "ok" and getattr(self.feed, "http" if kind == "official" else kind) == "limited":
                 asked = [at for at, what in self.feed.requests[-60:]
                          if what == kind and at > max(self.trouble, self.session)]
                 if any(later - earlier < 115 for earlier, later in pairwise(asked)):

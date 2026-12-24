@@ -208,6 +208,7 @@ class World:
         self.changes: list[tuple[float, str, Any, Any]] = []
         self.notices: list[tuple[float, dict[str, Any]]] = []
         self.on_change = lambda _entity_id: None
+        self._order = random.Random(plan.get("seed", 0))
         self.map: Subscription | None = None
         self.nearby: dict[str, Subscription] = {}
         self._folder = tempfile.mkdtemp(prefix="uap-sim-")
@@ -239,12 +240,25 @@ class World:
             domain=DOMAIN, entry_id=ENTRY_ID, title="Ukraine Alarm Pro", data=self.data, version=1,
         )
         self.entry.add_to_hass(hass)
+        self._draw_platform_order()
         await hass.config_entries.async_setup(ENTRY_ID)
         if self.plan.get("notify"):
             await self._add_automations()
         await hass.async_start()
         self._open_cards()
         return self.loaded
+
+    def _draw_platform_order(self) -> None:
+        """Platforms are set up in the order they happen to load; here the seed draws it."""
+        forward = self.hass.config_entries.async_forward_entry_setups
+
+        async def in_drawn_order(entry: Any, platforms: Any) -> None:
+            platforms = sorted(platforms)
+            self._order.shuffle(platforms)
+            for platform in platforms:
+                await forward(entry, [platform])
+
+        self.hass.config_entries.async_forward_entry_setups = in_drawn_order
 
     def _open_cards(self) -> None:
         commands = self.hass.data.get("websocket_api", {})

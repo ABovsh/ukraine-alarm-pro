@@ -1078,7 +1078,7 @@
    "the threat lags behind the alert"
   ],
   "life": {
-   "seed": 1,
+   "seed": 5,
    "regions": [
     "22",
     "124",
@@ -2938,6 +2938,62 @@
     ]
    ],
    "front": false
+  }
+ },
+ {
+  "id": "next-first-list",
+  "broken": "v0.20.0",
+  "fixed": null,
+  "bug": "Without a saved list an oblast chosen from a list without its districts never got their alerts.",
+  "signs": [
+   "late: the alert"
+  ],
+  "life": {
+   "before": [
+    [
+     "trouble",
+     "ws",
+     "changed"
+    ]
+   ],
+   "seed": 0,
+   "regions": [
+    "31"
+   ],
+   "steps": [
+    [
+     "trouble",
+     "tree",
+     "partial"
+    ],
+    [
+     "regions",
+     [
+      "31",
+      "22"
+     ]
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     300
+    ],
+    [
+     "check"
+    ]
+   ],
+   "notify": false,
+   "numbered": true,
+   "echo": false,
+   "front": false,
+   "saved_tree": false,
+   "start": 1806153265
   }
  },
  {

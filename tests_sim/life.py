@@ -204,7 +204,8 @@ class Life(Judge):
                 self.fail("an empty choice was accepted")
             return
         if chosen != "saved":
-            if self.feed.net == "ok" and self.feed.tree != "error":
+            # Without a whole list, now or saved, a refusal is right: the choice would miss districts.
+            if self.feed.net == "ok" and (self.feed.tree == "ok" or self._tree_known() and self.world.readable):
                 self.fail("the choice of regions was refused", chosen)
             return
         if not same:
