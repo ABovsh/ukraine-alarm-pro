@@ -10,6 +10,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 - **An oblast always gets the alerts of its raions.** An oblast chosen from a damaged list of regions could miss them for good. Such a list is now refused, and affected oblasts repair themselves.
 - **An alert that just ended no longer returns after a reload.** For up to a minute Home Assistant could show an older copy of the map from the service's cache.
 - **A lost connection no longer brings back an older map when the service sends no map numbers.** For about a minute an alert could end or return by mistake. The service sends numbers today, so this is a safeguard.
+- **An ended alert no longer returns when the service restarts its map numbers.** An older copy of the map from the cache could bring it back for about two minutes.
 - **The same MiG-31K launch is no longer announced twice.** It could repeat after a connection drop, when the first message after it left out the launch.
 - **The stale-data event no longer gives an alert start later than its own time.** This happened when the clock of Home Assistant went back during an alert.
 - **Alerts return sooner when both map sources were down.** The official map is asked again within a minute or two; before, it could be left alone for ten.

@@ -148,6 +148,9 @@ class TransportSupervisor:
         # with that number first arrived, and when one was last accepted.
         self._order: int | None = None
         self._order_at = self._numbered_at = _NEVER
+        # The last number before the server began to count again, and when it did.
+        self._old_order: int | None = None
+        self._recounted_at = 0.0
         self._unnumbered_at = _NEVER
         # The last publication, usable or not.
         self._published_at = _NEVER
@@ -178,6 +181,8 @@ class TransportSupervisor:
         else:
             self._numbered_at = self._last_success
             if snap.order != self._order:
+                if source == MODE_WS and self._order is not None and snap.order < self._order:
+                    self._old_order, self._recounted_at = self._order, self._last_success
                 self._order = snap.order
                 self._order_at = self._last_success
         self._last_snap = snap
@@ -193,7 +198,17 @@ class TransportSupervisor:
         our own clock, from when the newer map first arrived, and ends when the
         caches have caught up: a server that starts counting again must not
         freeze the map. An HTTP answer is as old as its request, `asked_at`.
+        Right after such a start a cache can still hold a map with an old,
+        higher number.
         """
+        if (
+            asked_at is not None and snap.order is not None
+            and self._old_order is not None and self._order is not None
+            and self._order < snap.order <= self._old_order
+            and asked_at - self._recounted_at < HTTP_MAP_MAX_LAG_SECONDS
+        ):
+            _LOGGER.debug("Discarded an alert map from before the server counted again")
+            return True
         if (
             snap.order is None
             or self._order is None

@@ -3446,5 +3446,67 @@
    "saved_tree": false,
    "start": 1801347420
   }
+ },
+ {
+  "id": "old-number-after-a-recount",
+  "broken": "v0.20.0",
+  "fixed": null,
+  "bug": "The server began its map numbers again; a cached copy with an old, higher number then brought an ended alert back for two minutes.",
+  "signs": [
+   "an older map came back"
+  ],
+  "life": {
+   "before": [],
+   "seed": 20814724,
+   "regions": [
+    "124"
+   ],
+   "steps": [
+    [
+     "wait",
+     5
+    ],
+    [
+     "alert",
+     "1280",
+     "AIR",
+     "yellow"
+    ],
+    [
+     "late"
+    ],
+    [
+     "recount"
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow"
+    ],
+    [
+     "wait",
+     5
+    ],
+    [
+     "all_clear",
+     "124"
+    ],
+    [
+     "wait",
+     5
+    ]
+   ],
+   "notify": false,
+   "numbered": true,
+   "echo": false,
+   "front": true,
+   "saved_tree": true,
+   "start": 1806134246
+  }
  }
 ]

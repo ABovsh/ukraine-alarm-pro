@@ -31,6 +31,8 @@ PUSHED, RECOVERED, PROXY, SILENT = 3.0, 150.0, 420.0, 960.0
 # A server that answered with errors is asked every five minutes at most.
 SPARED = 420.0
 STALE = 900.0
+# So long after a numbered map a copy from the proxy, which has no number, is held back.
+UNNUMBERED = 120.0
 # Staleness is looked at once a minute.
 TICK = 75.0
 # Files are written every five minutes; a crash loses the rest.
@@ -265,7 +267,13 @@ class Judge:
         self.stopped = self.now
         kept = self.now - SAVED if crash else self.now
         self.off.append((kept, self.now))
-        rows = [row for row in self.good if row[0] <= kept]
+        # A copy from the proxy soon after a numbered map may be older: it is held back.
+        rows = [
+            (at, index, source) for at, index, source in self.good if at <= kept and not (
+                source == "siren"
+                and any(at - UNNUMBERED < one <= at and other != "siren" for one, _, other in self.good)
+            )
+        ]
         safe = (self.disk_trouble < self.session or self.now - self.disk_trouble > 2 * SAVED) and self.world.disk
         if rows and safe:
             self.low = max(index for _, index, _ in rows)
@@ -557,6 +565,8 @@ class Judge:
         self.seen_writes = len(self.world.writes)
 
     def _journal_unchanged(self, last: float, at: float) -> bool:
+        if self.skewed is not None:
+            return False  # The next message corrects the start of an alert that lies ahead of the clock.
         if last < max(self.trouble, self.session) + 2 * RECOVERED:
             return False
         heard = max((t for t, _, _ in self.feed.good if t <= at), default=-1e9)
@@ -1054,8 +1064,13 @@ class Judge:
             self.fail("a share unknown after a short gap", rid, name, said.get("quality"), round(self._gaps(rid, lo)))
 
     def _judge_cover(self, rid: str, said: dict[str, Any], lo: float, name: str) -> None:
-        """No more of a period is called covered than somebody watched."""
-        if said.get("quality") == "complete" and (hole := self._gaps(rid, lo)) > STALE + RECOVERED:
+        """No more of a period is called covered than somebody watched.
+
+        Hole by hole: each is measured by its longest possible length, so two
+        short ones together prove nothing.
+        """
+        holes = [overlap([span], lo, self.now) for span in self._merged(self._unseen(rid))]
+        if said.get("quality") == "complete" and (hole := max(holes, default=0)) > STALE + RECOVERED:
             self.fail("a period with a hole is called complete", rid, name, round(hole))
 
     def _gaps(self, rid: str, lo: float) -> float:
