@@ -11,6 +11,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 - **An alert that just ended no longer returns after a reload.** For up to a minute Home Assistant could show an older copy of the map from the service's cache.
 - **The same MiG-31K launch is no longer announced twice.** It could repeat after a connection drop, when the first message after it left out the launch.
 - **A quiet day no longer shows its alert share as -0.0 %.** This happened on days with short gaps in the data.
+- **Card: the list of regions no longer cuts off the threat level on narrow phones.** A long line such as "Artillery threat · red" now wraps instead.
 
 ## 0.20.0 - 2026-12-23
 

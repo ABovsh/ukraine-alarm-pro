@@ -1926,6 +1926,8 @@ const STYLE = `<style>
     color: var(--primary-text-color); }
   .lname, .lsub { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .lsub { font-size: 11.5px; font-weight: 400; line-height: 15px; color: var(--uap-muted); }
+  /* The level closes the line: it wraps rather than disappear behind an ellipsis. */
+  .lname .lsub { white-space: normal; }
   .lv { font-weight: 500; color: var(--ink); }
   .ltime, .lpct { text-align: right; font-variant-numeric: tabular-nums; }
   .ltime { color: var(--ink); }

@@ -428,6 +428,31 @@ async def test_region_list_reads_states_only_and_opens_the_tapped_region(page):
         assert all(h < 60 for h in heights), (width, heights)
 
 
+async def test_region_list_never_cuts_the_threat_or_its_level(page):
+    """The level comes last in the line, so an ellipsis would hide exactly it."""
+    await page.evaluate("window.hass = makeHass()")
+    await page.evaluate(_add_region("1293", "Харківський район", "on"))
+    await page.evaluate("""hass.states['sensor.uap_1293_threat'] = { state: 'artillery', last_updated: 'b',
+        attributes: { region_id: '1293', region_name: 'Харківський район', active_threat_types: 'artillery' } };
+      hass.states['sensor.uap_1293_level'] = { state: 'red', attributes: { region_id: '1293' }, last_updated: 'b' };
+      hass.entities['sensor.uap_1293_level'] = { platform: 'ukraine_alarm_pro', translation_key: 'air_alert_level' };
+      hass.states['sensor.uap_1293_started'] = { state: new Date(Date.now() - 1080000).toISOString(),
+        attributes: { region_id: '1293' }, last_updated: 'b' };
+      hass.entities['sensor.uap_1293_started'] = { platform: 'ukraine_alarm_pro', translation_key: 'alert_started' };
+      window.c = document.createElement('ukraine-alarm-pro-card');
+      c.setConfig({ entities: ['binary_sensor.uap_31_alert', 'binary_sensor.uap_1293_alert'], language: 'uk' });
+      c.hass = hass;
+      document.body.appendChild(c);""")
+    for width in range(300, 440, 10):
+        await page.set_viewport_size({"width": width, "height": 800})
+        text, cut = await page.evaluate("""(() => {
+          const sub = c.shadowRoot.querySelectorAll('.lrow')[1].querySelector('.lname .lsub');
+          return [sub.textContent, sub.scrollWidth - sub.clientWidth];
+        })()""")
+        assert text == "Загроза артобстрілу · червоний", text
+        assert cut <= 0, width
+
+
 async def test_editor_picks_several_regions(page):
     await page.evaluate("""customElements.define('ha-form', class extends HTMLElement {});
       window.changes = [];
