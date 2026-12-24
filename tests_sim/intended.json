@@ -6,7 +6,7 @@
   },
   {
     "since": "v0.20.0",
-    "entities": ["sensor.uap_22_alert_cleared", "sensor.uap_mig_status", "events"],
-    "reason": "The sooner probe shifts the random retry delays, so the stream returns just after an event instead of just before it. The release gives both values too when the same lives are run with other delays, and the next check agrees."
+    "entities": ["events", "card map", "sensor.uap_22_alert_cleared"],
+    "reason": "The map is asked at other moments after an outage and after a reload, so an alert that starts or ends within a minute of one is seen just before or just after it. The same 15 lives with other random delays give the new list on the release too, except one: right after a reload the first map read may wait up to a minute, and an alert that starts in that minute is reported as resynced, not started; its sensor is on at once either way."
   }
 ]

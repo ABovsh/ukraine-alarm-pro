@@ -123,6 +123,7 @@ class ChainedPollTransport:
         self._current = 0
         self._failures = 0
         self._probed_at = 0.0
+        self._probe_took_turn = False
         self.on_switch: Callable[[], None] | None = None
 
     @property
@@ -138,19 +139,26 @@ class ChainedPollTransport:
         self._current = index
         self._failures = 0
         self._probed_at = time.monotonic()
+        self._probe_took_turn = False
         if self.on_switch is not None:
             self.on_switch()
 
     async def fetch(self) -> Snapshot:
-        if self._current and time.monotonic() - self._probed_at >= self._probe_after:
+        due = self._current and time.monotonic() - self._probed_at >= self._probe_after
+        if due and not self._probe_took_turn:
             self._probed_at = time.monotonic()
             try:
                 snap = await self._sources[0].fetch()
-            except TransportError:
-                pass
+            except TransportError as err:
+                if self._failures and not isinstance(err, RateLimited):
+                    # No source works: they take turns. Two timeouts in a row
+                    # would make the first map after an outage come later.
+                    self._probe_took_turn = True
+                    raise
             else:
                 self._use(0)
                 return snap
+        self._probe_took_turn = False
         try:
             snap = await self._sources[self._current].fetch()
         except TransportError as err:

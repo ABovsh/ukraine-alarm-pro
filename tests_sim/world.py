@@ -66,6 +66,22 @@ NOTICES = {
 }
 
 
+class Dice:
+    """Random numbers for the retry delays, a row of its own for each loop.
+
+    From one shared row a single extra poll would move the delays of the stream
+    too, and the comparison with the last release would report luck as change.
+    """
+
+    def __init__(self, seed: int) -> None:
+        self._seed = seed
+        self._rows: dict[str, random.Random] = {}
+
+    def random(self) -> float:
+        loop = sys._getframe(1).f_code.co_name
+        return self._rows.setdefault(loop, random.Random(f"{self._seed} {loop}")).random()
+
+
 class Clock:
     """The one clock. ``skew`` is how wrong Home Assistant's wall clock is."""
 
@@ -344,7 +360,7 @@ class World:
         await self.hass.config_entries.async_remove(ENTRY_ID)
 
     def _replace_http(self) -> None:
-        dice = random.Random(self.plan.get("seed", 0))
+        dice = Dice(self.plan.get("seed", 0))
         for name, module in list(sys.modules.items()):
             if name.startswith(f"custom_components.{DOMAIN}"):
                 if hasattr(module, "async_get_clientsession"):
