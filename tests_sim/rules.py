@@ -279,13 +279,17 @@ class Judge:
                 for rid, found in self.episodes.items()
             }
 
+    def forget_maps(self) -> None:
+        """Maps that came so far reached an earlier run, also while its form was open."""
+        self.first_good, self.first_note = len(self.feed.good), len(self.feed.good_notes)
+
     def before_start(self) -> None:
         self.session = self.trouble = self.now
         self.runs += 1
         if not self.world.readable or "snapshot" in self.spoiled:
             # Nothing tells a new run that a cached map is older than what it knew.
             self.low = 0
-        self.first_good, self.first_note = len(self.feed.good), len(self.feed.good_notes)
+        self.forget_maps()
         self.low_threat, self.last_event, self.colour = {}, {}, {}
         self.air_since, self.country_events = {}, {}
         self.unavailable_since = None
@@ -530,7 +534,9 @@ class Judge:
         for at, key in self.world.writes[self.seen_writes:]:
             if ".snapshot" in key and "confirmation" not in key:
                 # Once more is fair: the stream names regions it has just cleared, the others do not.
-                news = max(self.feed.versions[-1].at, self.trouble, self.session)
+                # The news is the arrival of the last map, not the moment it changed.
+                came = next((one for one, index, _ in self.feed.good if index == self.newest), at)
+                news = max(came, self.trouble, self.session)
                 self.wrote_map = [one for one in self.wrote_map if one > news] + [at]
                 if len(self.wrote_map) > 2 and self.world.disk:
                     self.fail("an unchanged map was written again", round(at - self.wrote_map[0]))
@@ -826,14 +832,7 @@ class Judge:
             return
         if not sent["available"] or sent.get("incomplete"):
             self.fail("the country map says it is not complete")
-        ranks, rank, peak = MAP_RANKS, self._rank, partial(self._peak, alerts=alerts)
-
-        def whole(rid: str) -> int:
-            return max((
-                level for level in (1, 2, 3)
-                if covered(TREE[rid], {r for (r, kind), a in alerts.items() if rank(kind, a) >= level})
-            ), default=0)
-
+        ranks, peak, whole = MAP_RANKS, partial(self._peak, alerts=alerts), partial(self._whole, alerts=alerts)
         for tile in sent["tiles"]:
             level = ranks[tile["level"]]
             said = level, ranks[tile.get("whole_level", tile["level"] if tile["coverage"] == "whole" else "none")]
@@ -850,6 +849,13 @@ class Judge:
     def _peak(self, rid: str, alerts: dict[tuple[str, str], Any]) -> int:
         area = {rid, *TREE[rid].above, *TREE[rid].below}
         return max((self._rank(kind, a) for (r, kind), a in alerts.items() if r in area), default=0)
+
+    def _whole(self, rid: str, alerts: dict[tuple[str, str], Any]) -> int:
+        """The level that holds in every part of the region."""
+        return max((
+            level for level in (1, 2, 3)
+            if covered(TREE[rid], {r for (r, kind), a in alerts.items() if self._rank(kind, a) >= level})
+        ), default=0)
 
     @staticmethod
     def _around(rid: str) -> set[str]:
@@ -1116,7 +1122,13 @@ class Judge:
             },
             "journal": journal, "map": world.map and world.map.last,
             "nearby": {rid: card.last for rid, card in world.nearby.items()},
-            "truth": {"settled": settled, "status": status, "map": self._levels(alerts)},
+            "truth": {
+                "settled": settled, "status": status, "map": self._levels(alerts),
+                "covered": true[0]["coverage"] if self._tree_known() else None,
+                "even": self._tree_known() and all(
+                    self._peak(rid, alerts) == self._whole(rid, alerts) for rid in TREE if not TREE[rid].above
+                ),
+            },
         }
         return json.loads(json.dumps(frame, default=str))
 

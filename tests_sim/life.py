@@ -194,7 +194,7 @@ class Life(Judge):
         self.before_start()
         self.changing = True
         same = set(regions) == set(self.world.regions)
-        chosen = await self.world.choose(regions)
+        chosen = await self.world.choose(regions, self.forget_maps)
         if chosen != "saved" or same:
             # Nothing was saved, or nothing new: the integration runs on.
             self.__dict__.update(as_it_was)

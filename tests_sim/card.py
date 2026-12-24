@@ -58,6 +58,11 @@ def contradictions(seen: dict[str, Any], truth: dict[str, Any]) -> list[str]:
         f"{'under' if true != 'quiet' else 'without'} alert the card says {said}"
         for said, true in zip(seen["status"], truth["status"], strict=False) if said != true
     ]
+    single = len(seen["status"]) == 1 and seen["map"] is not None
+    if single and truth["covered"] not in (None, seen["covered"]):
+        wrong.append(f"an alert that covers {truth["covered"]} is shown as {seen["covered"]}")
+    if seen["striped"] and truth["even"]:
+        wrong.append("the map stripes a region, but no alert covers only a part")
     if seen["map"] is not None and seen["map"] != truth["map"]:
         wrong.append(f"the map counts {seen["map"]}, not {truth["map"]}")
     return wrong

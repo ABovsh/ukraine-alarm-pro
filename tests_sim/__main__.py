@@ -18,6 +18,8 @@ from .shrink import kinds, shrink
 
 
 def fresh_plans(args: argparse.Namespace) -> list[dict[str, Any]]:
+    if args.plan:
+        return [json.loads(Path(args.plan).read_text(encoding="utf-8"))]
     write = remixed_life if args.remix else random_life
     return [write(seed) for seed in range(args.start, args.start + args.lives)]
 
@@ -37,10 +39,7 @@ def command_gate(args: argparse.Namespace) -> int:
 
 def command_run(args: argparse.Namespace) -> int:
     """Random lives; every kind of failure is shortened to its few steps."""
-    if args.plan:
-        plans = [json.loads(Path(args.plan).read_text(encoding="utf-8"))]
-    else:
-        plans = fresh_plans(args)
+    plans = fresh_plans(args)
     began = time.monotonic()
     results = run_lives(plans, args.revision, jobs=args.jobs)
     print(f"{time.monotonic() - began:.0f} s")
@@ -124,7 +123,7 @@ def main() -> int:
         command.add_argument("--start", type=int, default=0, help="first seed")
         command.add_argument("--revision", help="a release tag instead of the working tree")
         command.add_argument("--jobs", type=int)
-        command.add_argument("--plan", help="run one stored life and print what happened")
+        command.add_argument("--plan", help="one stored life instead of random ones")
         command.add_argument("--shrink", action="store_true")
         command.add_argument("--remix", action="store_true", help="past bugs, varied and combined")
         command.add_argument("--output")

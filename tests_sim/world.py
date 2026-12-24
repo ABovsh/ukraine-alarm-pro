@@ -17,6 +17,7 @@ import shutil
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -310,12 +311,13 @@ class World:
     async def reload(self) -> bool:
         return await self.hass.config_entries.async_reload(ENTRY_ID)
 
-    async def choose(self, regions: list[str]) -> str:
+    async def choose(self, regions: list[str], submitting: Callable[[], None]) -> str:
         """Pick other regions in Configure; the answer of the form."""
         flows = self.hass.config_entries.options
         form = await flows.async_init(ENTRY_ID)
         if form["type"] != "form":
             return str(form.get("reason"))
+        submitting()
         answer = await flows.async_configure(form["flow_id"], {"regions": regions})
         if answer["type"] == "form":
             flows.async_abort(form["flow_id"])

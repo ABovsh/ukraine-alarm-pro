@@ -147,6 +147,10 @@ const look = () => {
     cut: [...cut],
     overlaps: [...overlaps],
     status: rows.length ? rows.map(kind) : [kind(root)],
+    // The chip says whether the alert covers the whole region or a part of it.
+    covered: root.querySelector('ha-icon[icon="mdi:map"]') ? 'whole'
+      : root.querySelector('ha-icon[icon="mdi:map-marker-radius"]') ? 'partial' : 'none',
+    striped: Boolean(legend?.querySelector('i.part')),
     map: legend && Object.fromEntries(
       counted.map((row) => [row.querySelector('i').className, Number(row.querySelector('b').innerText)])),
   };
