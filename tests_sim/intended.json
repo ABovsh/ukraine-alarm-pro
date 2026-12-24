@@ -1,1 +1,12 @@
-[]
+[
+  {
+    "since": "v0.20.0",
+    "entities": ["sensor.uap_transport source"],
+    "reason": "While the backup source fails too, the official map is probed every minute instead of every ten, so after an outage the source is the official one sooner."
+  },
+  {
+    "since": "v0.20.0",
+    "entities": ["sensor.uap_22_alert_cleared", "sensor.uap_mig_status"],
+    "reason": "The sooner probe shifts the random retry delays, so the stream returns just after an event instead of just before it. The release gives both values too when the same lives are run with other delays, and the next check agrees."
+  }
+]
