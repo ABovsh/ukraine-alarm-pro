@@ -496,9 +496,11 @@ class Judge:
         updated = wall(world.value("sensor.uap_last_update"))
         if updated is not None and since is not None and self.skewed is None:
             # An unchanged map moves this clock at the next look of the entity, once a minute.
-            # An HTTP map that could be older than the one before it may be refused.
+            # An HTTP map that could be older than the one before it may be refused,
+            # and one of the proxy, which has no number, for longer.
+            late = {"websocket": 0, "siren": PROXY}
             due = next((at for at, _, source in reversed(self.good)
-                        if at < now - TICK - (0 if source == "websocket" else RECOVERED)), None)
+                        if at < now - TICK - late.get(source, RECOVERED)), None)
             if updated > self.feed.wall() - age + 1 or (
                 due is not None and updated < self.feed.wall() - (now - due) - 60
             ):
