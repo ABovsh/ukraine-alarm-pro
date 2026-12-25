@@ -971,7 +971,13 @@ class Judge:
         """
         times = [at for at, _, _ in self.feed.good] + [self.now]
         found = [(a, b) for a, b in pairwise(times) if b - a > STALE]
-        for start, end in self.off + [(start, end) for one, start, end in self.unwatched if one == rid]:
+        absent = []
+        for one, start, end in self.unwatched:
+            if one == rid:
+                # A change made before, whose map came once the region was gone, was not watched either.
+                known = max((index for at, index, _ in self.feed.good if at <= start), default=0)
+                absent.append((min([start, *(version.at for version in self.feed.versions[known + 1 :])]), end))
+        for start, end in self.off + absent:
             after = next((at for at in times if at > end), self.now)
             found.append((start if surely else max((at for at in times if at <= start), default=start), after))
         return found
