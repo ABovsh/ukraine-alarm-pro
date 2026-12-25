@@ -284,7 +284,7 @@ class Judge:
             (at, index, source) for at, index, source in self.good if at <= kept and not (
                 source == "siren"
                 and any(at - UNNUMBERED < one <= at and other != "siren" for one, _, other in self.good)
-            )
+            ) and not self._held_back(at, source)
         ]
         safe = (self.disk_trouble < self.session or self.now - self.disk_trouble > 2 * SAVED) and self.world.disk
         if rows and safe:
@@ -523,7 +523,7 @@ class Judge:
             # and one of the proxy, which has no number, for longer.
             late = {"websocket": 0, "siren": PROXY}
             due = next((at for at, _, source in reversed(self.good)
-                        if at < now - TICK - late.get(source, RECOVERED)), None)
+                        if at < now - TICK - late.get(source, RECOVERED) and not self._held_back(at, source)), None)
             if updated > self.feed.wall() - age + 1 or (
                 due is not None and updated < self.feed.wall() - (now - due) - 60
             ):
@@ -535,7 +535,10 @@ class Judge:
         if self.well and self._pushed_since_trouble() and mode != "websocket":
             self.fail("polling while the stream works")
         feed = self.feed
-        if self._stream_open():
+        if self._stream_open() or (
+            # Nothing tells a silent connection from a calm sky until its watch runs out.
+            self.now - self.trouble <= SILENT and any(s.subscribed and not s.closed for s in feed.sockets)
+        ):
             self.streamless = self.now
         if feed.net == "ok" and feed.ws in ("refused", "changed") and (
             self.now - max(self.trouble, self.session, self.streamless) > 300
@@ -587,6 +590,9 @@ class Judge:
         heard = max((t for t, _, _ in self.feed.good if t <= at), default=-1e9)
         if at - heard > STALE:
             return False  # A gap in the data began.
+        times = [t for t, _, _ in self.feed.good if t <= at]
+        if any(b - a > STALE and b > last - PUSHED for a, b in pairwise([-1e9, *times])):
+            return False  # A gap in the data ended.
         first, final = (
             max((index for t, index, _ in self.feed.good if t <= moment), default=0) for moment in (last - PUSHED, at)
         )
@@ -708,7 +714,7 @@ class Judge:
         kind, current, previous = said["event_type"], said["current"], said["previous"]
         last = self.last_event.get(rid)
         self.last_event[rid] = said
-        self.air_since.setdefault(rid, self._air_since(rid))
+        self._forget_colour(rid)
         self._judge_duration(rid, said)
         if last is None:
             if kind != "resynced":
@@ -739,17 +745,19 @@ class Judge:
             self.colour.pop(rid, None)
 
     def _expected(self, rid: str, previous: dict[str, Any], current: dict[str, Any]) -> str:
-        since = self._air_since(rid)
-        if since and self.air_since.get(rid) and since != self.air_since[rid]:
-            # Another declaration: the colour of the one before says nothing about it.
-            self.colour.pop(rid, None)
-        self.air_since[rid] = since
         if previous["active"] != current["active"]:
             return "started" if current["active"] else "cleared"
         known = COLOURS[self.colour.get(rid, previous["air_level"])]
         if previous["air_level"] != "none" and COLOURS[current["air_level"]] > max(known, 1):
             return "escalated"
         return "threat_added" if set(current["threat_types"]) - set(previous["threat_types"]) else "updated"
+
+    def _forget_colour(self, rid: str) -> None:
+        """Another declaration, also one found after a gap: the colour of the one before says nothing about it."""
+        since = self._air_since(rid)
+        if since and self.air_since.get(rid) and since != self.air_since[rid]:
+            self.colour.pop(rid, None)
+        self.air_since[rid] = since
 
     def _air_since(self, rid: str) -> float | None:
         area = {rid, *TREE[rid].above, *TREE[rid].below}
@@ -974,10 +982,15 @@ class Judge:
         return any(0 <= at - first <= RECOVERED for first in firsts)
 
     def _number_is_new(self, at: float) -> bool:
-        """The number in use then had been read less than a minute before: a
+        """This run had read the number in use then less than a minute before: a
         lower one looks like a cached map for that minute."""
-        numbered = [(when, index) for when, index, source in self.feed.good if source != "siren" and when < at]
+        run = max((end for _, end in self.off if end <= at), default=-1e9)
+        numbered = [(when, index) for when, index, source in self.feed.good if source != "siren" and run <= when < at]
         return bool(numbered) and at - min(when for when, index in numbered if index == numbered[-1][1]) < 60
+
+    def _held_back(self, at: float, source: str) -> bool:
+        """This map may have been refused for its lower number: only a later one brings its news."""
+        return source != "siren" and self._recounted(at) and self._number_is_new(at)
 
     def _lags(self) -> list[tuple[float, float]]:
         """From each change to the map that brought it."""
@@ -987,7 +1000,10 @@ class Judge:
             for version in self.feed.versions[last + 1 : index + 1]:
                 # An answer that could be an older map is read once more later.
                 sure = source == "websocket" and not self._recounted(at)
-                found.append((version.at, at + (0 if sure else RECOVERED)))
+                told = at
+                if self._held_back(at, source):
+                    told = next((one for one, _, _ in arrivals if one >= at + 60), self.now)
+                found.append((version.at, told + (0 if sure else RECOVERED)))
             last = max(last, index)
         return [*found, *((version.at, self.now) for version in self.feed.versions[last + 1 :])]
 
