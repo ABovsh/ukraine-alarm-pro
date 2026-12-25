@@ -150,9 +150,11 @@ class ChainedPollTransport:
             try:
                 snap = await self._sources[0].fetch()
             except TransportError as err:
-                if self._failures and not isinstance(err, RateLimited):
-                    # No source works: they take turns. Two timeouts in a row
-                    # would make the first map after an outage come later.
+                if self._failures and isinstance(err, Unreachable):
+                    # Without a network the sources take turns: two timeouts in a
+                    # row would make the first map after an outage come later.
+                    # Servers that answer with errors are asked minutes apart, so
+                    # there a turn would cost more than it saves.
                     self._probe_took_turn = True
                     raise
             else:

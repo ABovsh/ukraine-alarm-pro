@@ -118,15 +118,12 @@ class TransportSupervisor:
         # Reads the map again after a dropped connection and a new subscription.
         self._catch_up_task: asyncio.Task | None = None
         self._subscribed = False
-        # Set before start after a fast reload: an HTTP answer still inside its
-        # cache window could predate the restored map and roll it back.
-        self._seed_hold = 0.0
         self._http_task: asyncio.Task | None = None
         self._http_revision = 0
         # Replaced with each shared HTTP request and cleared on stop.
         self._http_started_at = 0.0
-        # A lost publication sets this lower bound on HTTP request start time.
-        # The next accepted map or stop clears it.
+        # A lost publication or a fast reload sets this lower bound on HTTP request
+        # start time. The next accepted map or stop clears it.
         self._http_not_before = 0.0
         self._poll_failures = 0
         self._poll_retry_after = 0.0
@@ -271,8 +268,11 @@ class TransportSupervisor:
         self._seed_task = self._task_factory(self._seed(), "initial-seed")
 
     def hold_seed(self, seconds: float) -> None:
-        """Delay the first HTTP answer: the restored map is newer than its cache."""
-        self._seed_hold = max(self._seed_hold, seconds)
+        """Delay the first HTTP request: the restored map is newer than the cache.
+
+        Whoever asks first waits: without a stream that is the polling fallback.
+        """
+        self._http_not_before = max(self._http_not_before, time.monotonic() + seconds)
 
     async def _resync(self) -> None:
         """Fetch the map after a lost publication: a reconnect serves no history.
@@ -368,7 +368,7 @@ class TransportSupervisor:
         blank from startup until the alert map next changes anywhere in the
         country — minutes, and precisely when the user needs them most.
         """
-        await asyncio.sleep(max(self._seed_delay, self._seed_hold))
+        await asyncio.sleep(self._seed_delay)
         attempt = 0
         while self._last_success is None:
             revision = self.snapshot_revision

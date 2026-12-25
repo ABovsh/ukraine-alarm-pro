@@ -3508,5 +3508,173 @@
    "saved_tree": true,
    "start": 1806134246
   }
+ },
+ {
+  "id": "next-reload-without-stream",
+  "broken": "v0.20.0",
+  "fixed": null,
+  "bug": "After a reload while the stream was down, polling took an older cached map: a new alert was switched off for up to a minute.",
+  "signs": [
+   "an older map came back"
+  ],
+  "life": {
+   "before": [],
+   "seed": 0,
+   "regions": [
+    "124"
+   ],
+   "steps": [
+    [
+     "wait",
+     60
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     0.8
+    ],
+    [
+     "trouble",
+     "ws",
+     "refused"
+    ],
+    [
+     "reload"
+    ],
+    [
+     "wait",
+     60
+    ]
+   ],
+   "notify": false,
+   "numbered": true,
+   "echo": false,
+   "front": true,
+   "saved_tree": true,
+   "start": 1800000000
+  }
+ },
+ {
+  "id": "next-reload-without-stream-return",
+  "broken": "v0.20.0",
+  "fixed": null,
+  "bug": "The same the other way: an ended alert came back for a minute.",
+  "signs": [
+   "an older map came back"
+  ],
+  "life": {
+   "before": [],
+   "seed": 0,
+   "regions": [
+    "124"
+   ],
+   "steps": [
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "all_clear"
+    ],
+    [
+     "wait",
+     0.8
+    ],
+    [
+     "trouble",
+     "ws",
+     "refused"
+    ],
+    [
+     "reload"
+    ],
+    [
+     "wait",
+     60
+    ]
+   ],
+   "notify": false,
+   "numbered": true,
+   "echo": false,
+   "front": true,
+   "saved_tree": true,
+   "start": 1800000000
+  }
+ },
+ {
+  "id": "next-official-map-after-long-errors",
+  "broken": "v0.20.0",
+  "fixed": null,
+  "bug": "After both servers had answered with errors for long, the official map worked again and was not asked for up to ten minutes.",
+  "signs": [
+   "late: the alert"
+  ],
+  "life": {
+   "before": [],
+   "seed": 0,
+   "regions": [
+    "124"
+   ],
+   "steps": [
+    [
+     "wait",
+     5
+    ],
+    [
+     "trouble",
+     "ws",
+     "refused"
+    ],
+    [
+     "trouble",
+     "http",
+     "error"
+    ],
+    [
+     "trouble",
+     "siren",
+     "error"
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     1440
+    ],
+    [
+     "trouble",
+     "http",
+     "ok"
+    ],
+    [
+     "wait",
+     900
+    ]
+   ],
+   "notify": false,
+   "numbered": true,
+   "echo": false,
+   "front": true,
+   "saved_tree": true,
+   "start": 1800000000
+  }
  }
 ]

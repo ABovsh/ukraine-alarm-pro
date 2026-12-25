@@ -128,12 +128,17 @@ class Life(Judge):
         self.note_trouble()
 
     async def do_disk(self, works: bool) -> None:
+        self._note_disk(works)
         self.world.disk = works
-        self.disk_trouble = self.clock.monotonic()
 
     async def do_readable(self, works: bool) -> None:
+        self._note_disk(works)
         self.world.readable = works
+
+    def _note_disk(self, works: bool) -> None:
         self.disk_trouble = self.clock.monotonic()
+        if not works and self.world.disk and self.world.readable:
+            self.disk_began = self.disk_trouble
 
     async def do_spoil(self, what: str, time: str = "yesterday") -> None:
         """A saved file holds an unreadable time."""

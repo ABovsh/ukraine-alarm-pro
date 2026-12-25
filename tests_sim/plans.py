@@ -104,6 +104,9 @@ class Author:
                                [["trouble", "http", "ok"], *stream]),
             "no source at all": ([*no_stream, ["trouble", "http", bad], ["trouble", "siren", bad]],
                                  [["trouble", "siren", "ok"], ["trouble", "http", "ok"], *stream]),
+            "only the official map comes back": (
+                [*no_stream, ["trouble", "http", bad], ["trouble", "siren", bad], self.pause(600, 9000)],
+                [["trouble", "http", "ok"], ["wait", 700], ["trouble", "siren", "ok"], *stream]),
             "a silent stream": service("ws", "silent"),
             "a mute connection": ([["mute"]], []),
             "no map over HTTP": service("http", bad),
@@ -169,6 +172,9 @@ class Author:
             "a restart": [["ha_down"], self.pause(5, 100), ["ha_up"]],
             "a crash": [["ha_down", True], self.pause(5, 100), ["ha_up"]],
             "a reload": [["reload"]],
+            "a reload without the stream": [
+                dice.choice((["all_clear", mine], ["alert", mine, "AIR", self.colour()])), self.pause(0.8, 20),
+                ["trouble", "ws", "refused"], ["reload"], self.pause(60, 400), ["trouble", "ws", "ok"]],
             "other regions": [["regions", other], self.pause(60, 400), ["regions", self.regions]],
             "one region more": [["regions", sorted({*self.regions, "31", "22"})], self.pause(5, 300),
                                 ["alert", dice.choice(around("22")), "AIR", self.colour()]],

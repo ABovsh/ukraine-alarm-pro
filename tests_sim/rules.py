@@ -79,7 +79,8 @@ class Judge:
         now = self.now
         self.trouble = now
         self.skewed: float | None = None
-        self.disk_trouble = -1e9
+        # When the disk last broke or was mended, and when that trouble began.
+        self.disk_trouble = self.disk_began = -1e9
         # When the site began its numbers again: its next messages look older than the known map.
         self.recounts: list[float] = []
         self.refused_at = self.streamless = -1e9
@@ -287,8 +288,9 @@ class Judge:
             # Nothing came in this run: what was saved before it still stands.
             self.confirmed = getattr(self, "confirmed", None)
             self.low = self.low if safe else 0
-        if not self.world.disk:
-            self.off.append((self.disk_trouble - SAVED, self.now))
+        if not self.world.disk or (crash and self.now - self.disk_trouble < SAVED and self.disk_began > 0):
+            # Nothing was kept since the disk broke; mended, it still waits for the next write.
+            self.off.append((self.disk_began - SAVED, self.now))
         if crash or not safe:
             self.episodes = {
                 rid: {at for at in found if safe and (wall(at) or 0) < self.clock.time() - DAY / 4}

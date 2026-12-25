@@ -412,6 +412,31 @@ async def test_setup_backfills_descendants_of_an_oblast_without_them(
     assert entry.data["regions"]["14"]["descendants"] == ["114", "703"]
 
 
+async def test_an_oblast_without_districts_is_completed_once_a_list_arrives(
+    hass: HomeAssistant, enable_custom_integrations
+):
+    """The proxy was down at start-up, as after a blackout: no restart is needed later."""
+    from custom_components.ukraine_alarm_pro.regions import async_get_region_tree
+
+    saved = {"14": {"name": "Сумська область", "ancestors": [], "descendants": []}}
+    entry = MockConfigEntry(domain=DOMAIN, data={"regions": saved}, entry_id="late-list")
+    entry.add_to_hass(hass)
+    fetch = "custom_components.ukraine_alarm_pro.config_flow.async_fetch_regions"
+    with patch(
+        "custom_components.ukraine_alarm_pro.TransportSupervisor",
+        return_value=_mock_supervisor(),
+    ):
+        with patch(fetch, side_effect=TransportError("down")):
+            assert await hass.config_entries.async_setup(entry.entry_id)
+            await hass.async_block_till_done()
+        assert entry.data["regions"]["14"]["descendants"] == []
+        with patch(fetch, return_value=TREE):
+            # What the hourly refresh of the list does.
+            await async_get_region_tree(hass, AsyncMock(return_value=TREE))
+            await hass.async_block_till_done()
+        assert entry.data["regions"]["14"]["descendants"] == ["114", "703"]
+
+
 async def test_setup_survives_an_unreachable_region_tree(
     hass: HomeAssistant, enable_custom_integrations
 ):

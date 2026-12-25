@@ -52,7 +52,7 @@ from .history import (
 )
 from .journal import async_register_journal
 from .models import Snapshot
-from .regions import async_load_saved_tree, lacks_districts
+from .regions import REGION_TREE_KEY, async_load_saved_tree, lacks_districts
 from .store import CheckedStore
 from .support import async_register_support_summary
 
@@ -195,9 +195,13 @@ async def async_setup_entry(
         return entry.async_create_background_task(hass, coro, name=name)
 
     entry.runtime_data = coordinator
-    entry.async_on_unload(
-        async_dispatcher_connect(hass, SIGNAL_TREE, coordinator.async_tree_changed)
-    )
+
+    @callback
+    def _on_tree() -> None:
+        coordinator.async_tree_changed()
+        _async_complete_regions(hass, entry)
+
+    entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_TREE, _on_tree))
     coordinator.async_update_percentages()
     entry.async_on_unload(
         async_track_time_interval(
@@ -238,7 +242,7 @@ async def async_setup_entry(
     _async_purge_deselected_regions(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await supervisor.start(_create_task)
-    _async_schedule_descendant_backfill(hass, entry, session)
+    _async_schedule_descendant_backfill(hass, entry)
     _async_schedule_region_cache_refresh(hass, entry)
     return True
 
@@ -343,7 +347,7 @@ def _async_schedule_region_cache_refresh(
 
 @callback
 def _async_schedule_descendant_backfill(
-    hass: HomeAssistant, entry: UkraineAlarmProConfigEntry, session
+    hass: HomeAssistant, entry: UkraineAlarmProConfigEntry
 ) -> None:
     """Complete regions stored without their descendants, off the hot path.
 
@@ -354,45 +358,53 @@ def _async_schedule_descendant_backfill(
     30 s timeout, and waiting for it would add that delay to every restart for
     as long as it stays unreachable.
     """
-    regions: dict[str, dict[str, Any]] = entry.data.get(CONF_REGIONS, {})
-    if not regions or not any(
-        "descendants" not in info or lacks_districts(info) for info in regions.values()
-    ):
-        return
-    entry.async_create_background_task(
-        hass,
-        _async_backfill_descendants(hass, entry, session, regions),
-        name="region-tree-backfill",
+    if _incomplete(entry):
+        entry.async_create_background_task(
+            hass, _async_backfill_descendants(hass, entry), name="region-tree-backfill"
+        )
+
+
+def _incomplete(entry: UkraineAlarmProConfigEntry) -> bool:
+    return any(
+        "descendants" not in info or lacks_districts(info)
+        for info in entry.data.get(CONF_REGIONS, {}).values()
     )
 
 
 async def _async_backfill_descendants(
-    hass: HomeAssistant,
-    entry: UkraineAlarmProConfigEntry,
-    session,
-    regions: dict[str, dict[str, Any]],
+    hass: HomeAssistant, entry: UkraineAlarmProConfigEntry
 ) -> None:
-    """Add descendant ids so a raion-level alert reaches the oblast sensor.
-
-    Writing them back triggers the update listener, which reloads the entry
-    with the completed region data.
-    """
+    """Fetch the region tree and complete the saved regions from it."""
     # Imported late: config_flow pulls in voluptuous/selectors that setup
     # does not otherwise need.
     from .config_flow import async_fetch_regions
     from .regions import async_get_region_tree
 
     try:
-        flat, _ = await async_get_region_tree(hass, async_fetch_regions)
+        await async_get_region_tree(hass, async_fetch_regions)
     # Best effort only: a broken region tree must never break the entry.
     except Exception as err:  # noqa: BLE001
         _LOGGER.warning(
             "Could not refresh the region tree (%s); region alerts declared at "
-            "a lower administrative level stay invisible until the next reload",
+            "a lower administrative level stay invisible until the list loads",
             err,
         )
         return
+    _async_complete_regions(hass, entry)
 
+
+@callback
+def _async_complete_regions(hass: HomeAssistant, entry: UkraineAlarmProConfigEntry) -> None:
+    """Add descendant ids so a raion-level alert reaches the oblast sensor.
+
+    Called again whenever a new tree arrives: the proxy may be down at start-up.
+    Writing them back triggers the update listener, which reloads the entry
+    with the completed region data.
+    """
+    flat = hass.data.get(REGION_TREE_KEY)
+    if not flat or not _incomplete(entry):
+        return
+    regions: dict[str, dict[str, Any]] = entry.data[CONF_REGIONS]
     updated = {
         rid: {**info, "descendants": flat.get(rid, info).get("descendants", [])}
         for rid, info in regions.items()
