@@ -79,6 +79,8 @@ class Judge:
         now = self.now
         self.trouble = now
         self.skewed: float | None = None
+        # When the integration last took a map, as of the last stop.
+        self.taken: float | None = None
         # When the disk last broke or was mended, and when that trouble began.
         self.disk_trouble = self.disk_began = -1e9
         # When the site began its numbers again: its next messages look older than the known map.
@@ -256,8 +258,11 @@ class Judge:
     # -- lives of Home Assistant
 
     async def before_stop(self) -> None:
+        self.taken = None
         if not self.world.loaded:
             return
+        said = getattr(self.world.entry.runtime_data, "last_push", None)
+        self.taken = said and self._moment(said.isoformat())
         for rid in self.world.regions:
             answer = await self.world.ask("get_history", region_id=rid, limit=100)
             if answer is not None:
@@ -270,6 +275,10 @@ class Judge:
         self.stopped = self.now
         kept = self.now - SAVED if crash else self.now
         self.off.append((kept, self.now))
+        if self.taken and self.good and self.good[-1][2] != "websocket" and self.taken < self.good[-1][0] - 1:
+            # A new connection starts its own reads: the answer to the one before it
+            # is not used, so the journal vouches only for the map taken last.
+            self.off.append((self.taken, self.now))
         # A copy from the proxy soon after a numbered map may be older: it is held back.
         rows = [
             (at, index, source) for at, index, source in self.good if at <= kept and not (
