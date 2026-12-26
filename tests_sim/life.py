@@ -27,10 +27,10 @@ TROUBLES = {
     "ws": ("refused", "changed", "silent", "ok"),
     "http": ("error", "limited", "garbage", "list", "ok"),
     "siren": ("error", "limited", "garbage", "list", "ok"),
-    "tree": ("error", "partial", "ok"),
+    "tree": ("error", "partial", "one_lost", "ok"),
 }
 DAMAGE = ("json", "list", "no_alerts", "record", "id", "twice", "lost")
-NOTES_DAMAGE = ("empty", "no_flags", "no_launch_flags", "no_mig_flag")
+NOTES_DAMAGE = ("empty", "no_flags", "no_launch_flags", "no_mig_flag", "bare_flight")
 
 
 class Life(Judge):
@@ -198,7 +198,7 @@ class Life(Judge):
 
         def submitted() -> None:
             """Until now, with the form open, the integration ran as before."""
-            as_it_was.update(self.__dict__, off=list(self.off))
+            as_it_was.update(self.__dict__, off=list(self.off), untaken=list(self.untaken))
             self.after_stop(crash=False)
             self.before_start()
             self.changing = True
@@ -291,7 +291,9 @@ class Life(Judge):
         """Every trouble ends, so that the last look is a strict one."""
         for what in TROUBLES:
             await self.do_trouble(what, "ok")
-        self.world.disk = self.world.readable = True
+        if not (self.world.disk and self.world.readable):
+            await self.do_disk(True)
+            await self.do_readable(True)
 
 
 class Stuck(Exception):

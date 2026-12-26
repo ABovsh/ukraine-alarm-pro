@@ -3676,5 +3676,299 @@
    "saved_tree": true,
    "start": 1800000000
   }
+ },
+ {
+  "id": "next-reload-then-the-proxy",
+  "broken": "v0.20.0",
+  "fixed": null,
+  "bug": "After a reload the first answer came from the proxy, from before the alert, and ended it for up to 13 minutes.",
+  "signs": [
+   "an older map came back"
+  ],
+  "life": {
+   "before": [],
+   "seed": 0,
+   "regions": [
+    "124"
+   ],
+   "notify": false,
+   "numbered": true,
+   "echo": false,
+   "front": true,
+   "saved_tree": true,
+   "start": 1800000000,
+   "siren_lag": 115,
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     1
+    ],
+    [
+     "trouble",
+     "http",
+     "limited"
+    ],
+    [
+     "reload"
+    ],
+    [
+     "wait",
+     400
+    ]
+   ]
+  }
+ },
+ {
+  "id": "next-proxy-first-after-an-outage",
+  "broken": "v0.20.0",
+  "fixed": null,
+  "bug": "After an outage the proxy answered first, with an old map, and the official one was not asked for ten minutes.",
+  "signs": [
+   "late: the alert"
+  ],
+  "life": {
+   "before": [],
+   "seed": 0,
+   "regions": [
+    "124"
+   ],
+   "notify": false,
+   "numbered": true,
+   "echo": false,
+   "front": true,
+   "saved_tree": true,
+   "start": 1800000000,
+   "siren_lag": 400,
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "trouble",
+     "net",
+     "refused"
+    ],
+    [
+     "wait",
+     830
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     5
+    ],
+    [
+     "trouble",
+     "net",
+     "ok"
+    ],
+    [
+     "wait",
+     900
+    ]
+   ]
+  }
+ },
+ {
+  "id": "next-mig-without-its-time",
+  "broken": "v0.20.0",
+  "fixed": null,
+  "bug": "A message that left out the time of a MiG flight announced its launch again.",
+  "signs": [
+   "a country threat announced twice"
+  ],
+  "life": {
+   "before": [],
+   "seed": 0,
+   "regions": [
+    "124"
+   ],
+   "notify": false,
+   "numbered": true,
+   "echo": false,
+   "front": true,
+   "saved_tree": true,
+   "start": 1800000000,
+   "steps": [
+    [
+     "wait",
+     100
+    ],
+    [
+     "threat",
+     "mig",
+     "active"
+    ],
+    [
+     "wait",
+     5
+    ],
+    [
+     "threat",
+     "mig",
+     "launch"
+    ],
+    [
+     "wait",
+     5
+    ],
+    [
+     "notes_damage",
+     "bare_flight"
+    ],
+    [
+     "alert",
+     "31",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     5
+    ],
+    [
+     "all_clear",
+     "31"
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "check"
+    ]
+   ]
+  }
+ },
+ {
+  "id": "next-one-district-missing",
+  "broken": "v0.20.0",
+  "fixed": null,
+  "bug": "An oblast chosen from a list without one of its districts never got the alerts of that district.",
+  "signs": [
+   "late: the alert"
+  ],
+  "life": {
+   "before": [],
+   "seed": 0,
+   "regions": [
+    "31"
+   ],
+   "notify": false,
+   "numbered": true,
+   "echo": false,
+   "front": true,
+   "saved_tree": true,
+   "start": 1800000000,
+   "steps": [
+    [
+     "wait",
+     10
+    ],
+    [
+     "trouble",
+     "tree",
+     "one_lost"
+    ],
+    [
+     "regions",
+     [
+      "22"
+     ]
+    ],
+    [
+     "wait",
+     70
+    ],
+    [
+     "trouble",
+     "tree",
+     "ok"
+    ],
+    [
+     "wait",
+     90000
+    ],
+    [
+     "alert",
+     "124",
+     "AIR",
+     "yellow",
+     ""
+    ],
+    [
+     "wait",
+     60
+    ],
+    [
+     "check"
+    ]
+   ]
+  }
+ },
+ {
+  "id": "next-proxy-behind-a-new-connection",
+  "broken": "v0.20.0",
+  "fixed": null,
+  "bug": "The official map failed at start-up and the copy of the proxy was older than an alert: it showed only at the check of the stream, 13 minutes later.",
+  "signs": [
+   "a warning while all is well"
+  ],
+  "life": {
+   "before": [
+    [
+     "trouble",
+     "http",
+     "error"
+    ]
+   ],
+   "seed": 21000338,
+   "regions": [
+    "12",
+    "149",
+    "564"
+   ],
+   "steps": [
+    [
+     "wait",
+     400
+    ],
+    [
+     "trouble",
+     "http",
+     "ok"
+    ],
+    [
+     "wait",
+     447.5
+    ]
+   ],
+   "notify": false,
+   "numbered": true,
+   "echo": false,
+   "front": true,
+   "siren_lag": 115.0,
+   "saved_tree": true,
+   "start": 1824872981
+  }
  }
 ]

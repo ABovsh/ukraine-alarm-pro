@@ -94,6 +94,7 @@ async def test_s3_03_the_first_http_answer_waits_out_the_cache_after_a_fast_relo
     import asyncio
 
     from custom_components.ukraine_alarm_pro.api.supervisor import TransportSupervisor
+    from custom_components.ukraine_alarm_pro.const import HTTP_MAP_MAX_LAG_SECONDS
 
     class _Silent:
         async def stream(self):
@@ -106,8 +107,8 @@ async def test_s3_03_the_first_http_answer_waits_out_the_cache_after_a_fast_relo
     poll = _Poll(QUIET)
     sup = TransportSupervisor(ws=_Silent(), poll=poll, seed_delay=0.01)
     sup.set_listener(lambda snap: None)
-    # The restored map was confirmed 0.95 s before an HTTP cache window of 1 s ends.
-    sup.hold_seed(0.05)
+    # The restored map was confirmed 0.05 s before the window of the HTTP cache ends.
+    sup.hold_seed(HTTP_MAP_MAX_LAG_SECONDS - 0.05)
     await sup.start()
     await asyncio.sleep(0.03)
     assert poll.fetches == 0  # an answer now could predate the restored map
@@ -141,4 +142,4 @@ async def test_s3_03_a_fast_reload_holds_the_first_http_answer(
         await hass.async_block_till_done()
     assert hass.states.get("binary_sensor.uap_31_alert").state == "on"
     held.assert_called_once()
-    assert 50 <= held.call_args[0][0] <= 60
+    assert 0 <= held.call_args[0][0] <= 10  # the age of the restored map

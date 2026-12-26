@@ -88,6 +88,8 @@ class Judge:
         self.refused_at = self.streamless = -1e9
         # Spans without Home Assistant; a crash also loses what was not saved yet.
         self.off: list[tuple[float, float]] = []
+        # Spans from the last map taken to a stop: the answers in between were not used.
+        self.untaken: list[tuple[float, float]] = []
         self.first_data: dict[str, float] = {}
         # One run of the integration: since a start, a reload or another choice of regions.
         self.session = now
@@ -104,6 +106,9 @@ class Judge:
         self.seen_ids: set[str] = set()
         self.events: list[tuple[float, int, str, dict[str, Any]]] = []
         self.last_event: dict[str, dict[str, Any]] = {}
+        # The run each region last spoke in, and when one learnt of a district that its list had lacked.
+        self.running: dict[str, Any] = {}
+        self.completed: list[float] = []
         self.colour: dict[str, str] = {}
         self.air_since: dict[str, float | None] = {}
         self.country_events: dict[str, list[str]] = {}
@@ -278,17 +283,18 @@ class Judge:
         if self.taken and self.good and self.good[-1][2] != "websocket" and self.taken < self.good[-1][0] - 1:
             # A new connection starts its own reads: the answer to the one before it
             # is not used, so the journal vouches only for the map taken last.
-            self.off.append((self.taken, self.now))
+            self.untaken.append((self.taken, self.now))
         # A copy from the proxy soon after a numbered map may be older: it is held back.
         rows = [
             (at, index, source) for at, index, source in self.good if at <= kept and not (
                 source == "siren"
                 and any(at - UNNUMBERED < one <= at and other != "siren" for one, _, other in self.good)
-            ) and not self._held_back(at, source)
+            ) and not self._held_back(at)
         ]
         safe = (self.disk_trouble < self.session or self.now - self.disk_trouble > 2 * SAVED) and self.world.disk
         if rows and safe:
-            self.low = max(index for _, index, _ in rows)
+            # A clean stop also keeps what was on show.
+            self.low = max(0 if crash else self.low, *(index for _, index, _ in rows))
             # The first and the last moment the saved map may have been confirmed at.
             self.confirmed = rows[-1][0], self.good[-1][0]
         elif self.good:
@@ -505,12 +511,17 @@ class Judge:
         if stale == "off" and (since is None and not restored or age > STALE + TICK):
             self.fail("old data is called fresh", round(age))
         # An answer of the HTTP map may be refused for a newer one, at most two minutes old.
-        if stale == "on" and since is not None and 3 < age < STALE - RECOVERED:
+        # That one may also be the map restored after a restart: a copy of the proxy has no number.
+        restored_at = (getattr(self, "confirmed", None) or (-1e9, -1e9))[1]
+        usable = any(
+            source != "siren" or self.feed.asked_at[at] - restored_at > UNNUMBERED + 1 for at, _, source in self.good
+        )
+        if stale == "on" and usable and age > PUSHED and age < STALE - RECOVERED:
             self.fail("fresh data is called stale", round(age))
         if stale == "on" and self.well and now - self.trouble > STALE:
             self.fail("stale while all is well")
         issues = world.issues()
-        if "feed_unavailable" in issues and age < STALE and since is not None:
+        if "feed_unavailable" in issues and age > PUSHED and age < STALE and since is not None:
             self.fail("a repair issue while data arrives", round(age))
         if min(age, now - self.session) > STALE + 2 * TICK and "feed_unavailable" not in issues:
             self.fail("no repair issue without data", round(age))
@@ -523,7 +534,7 @@ class Judge:
             # and one of the proxy, which has no number, for longer.
             late = {"websocket": 0, "siren": PROXY}
             due = next((at for at, _, source in reversed(self.good)
-                        if at < now - TICK - late.get(source, RECOVERED) and not self._held_back(at, source)), None)
+                        if at < now - TICK - late.get(source, RECOVERED) and not self._held_back(at)), None)
             if updated > self.feed.wall() - age + 1 or (
                 due is not None and updated < self.feed.wall() - (now - due) - 60
             ):
@@ -593,6 +604,8 @@ class Judge:
         times = [t for t, _, _ in self.feed.good if t <= at]
         if any(b - a > STALE and b > last - PUSHED for a, b in pairwise([-1e9, *times])):
             return False  # A gap in the data ended.
+        if any(last - PUSHED < t <= at for t in self.completed):
+            return False  # A region learnt of a district: what it said before is a gap.
         first, final = (
             max((index for t, index, _ in self.feed.good if t <= moment), default=0) for moment in (last - PUSHED, at)
         )
@@ -676,7 +689,7 @@ class Judge:
     def _flag_lost(key: str, true: Any, damage: str) -> bool:
         if damage == "no_launch_flags":
             return true.status != "none" and THREATS[key][1] is not None
-        return damage in ("empty", "no_flags")
+        return damage in ("empty", "no_flags", "bare_flight")
 
     # -- events
 
@@ -716,6 +729,11 @@ class Judge:
         self.last_event[rid] = said
         self._forget_colour(rid)
         self._judge_duration(rid, said)
+        run = self.world.entry.runtime_data
+        if last is not None and self.running.get(rid) is not run:
+            self.fail("reloaded by itself", rid)
+            last = None
+        self.running[rid] = run
         if last is None:
             if kind != "resynced":
                 self.fail("a start announced as an event", rid, kind)
@@ -732,6 +750,8 @@ class Judge:
         if gap or last["event_type"] == "data_stale":
             if said["origin"] == "live":
                 self.fail("a gap announced as live", rid, kind)
+        elif said["origin"] == "recovery" and at - PUSHED <= (self.feed.tree_at or -1e9) <= at:
+            self.completed.append(at)
         elif said["origin"] == "live" and previous:
             expected = self._expected(rid, previous, current)
             if kind != expected:
@@ -971,16 +991,19 @@ class Judge:
         """
         times = [at for at, _, _ in self.feed.good] + [self.now]
         found = [(a, b) for a, b in pairwise(times) if b - a > STALE]
-        absent = []
-        for one, start, end in self.unwatched:
-            if one == rid:
-                # A change made before, whose map came once the region was gone, was not watched either.
-                known = max((index for at, index, _ in self.feed.good if at <= start), default=0)
-                absent.append((min([start, *(version.at for version in self.feed.versions[known + 1 :])]), end))
+        absent = [(start, end) for one, start, end in self.unwatched if one == rid]
         for start, end in self.off + absent:
             after = next((at for at in times if at > end), self.now)
             found.append((start if surely else max((at for at in times if at <= start), default=start), after))
-        return found
+        for start, end in absent:
+            # A change of the region made before, whose map came once it was gone, was not watched either.
+            known = max((index for at, index, _ in self.feed.good if at <= start), default=0)
+            found += [
+                (version.at, end) for index, version in enumerate(self.feed.versions)
+                if index > known and version.at <= start and self.picture(index, rid) != self.picture(index - 1, rid)
+            ]
+        # What came before the journal last took a map was watched, whatever became of the time after it.
+        return found + [(start + PUSHED + 0.1, end) for start, end in self.untaken]
 
     def _recounted(self, at: float) -> bool:
         """A lower number shows with the first change after it, and holds the messages back for a while."""
@@ -994,9 +1017,22 @@ class Judge:
         numbered = [(when, index) for when, index, source in self.feed.good if source != "siren" and run <= when < at]
         return bool(numbered) and at - min(when for when, index in numbered if index == numbered[-1][1]) < 60
 
-    def _held_back(self, at: float, source: str) -> bool:
-        """This map may have been refused for its lower number: only a later one brings its news."""
-        return source != "siren" and self._recounted(at) and self._number_is_new(at)
+    def _held_back(self, at: float) -> bool:
+        """The map of this moment had a lower number than one first read less than
+        a minute before, and may have been refused: only a later one brings its news."""
+        run = max((end for _, end in self.off if end <= at), default=-1e9)
+        number, since = None, -1e9
+        for when, index, source in self.feed.good:
+            if source == "siren" or not run <= when <= at or not self.feed.numbered:
+                continue
+            new = self.feed.versions[index].number
+            held = number is not None and new < number and when - since < 60 + (
+                PUSHED if source == "websocket" else 30)  # An HTTP answer is as old as its request.
+            if when == at:
+                return held
+            if not held and new != number:
+                number, since = new, when
+        return False
 
     def _lags(self) -> list[tuple[float, float]]:
         """From each change to the map that brought it."""
@@ -1007,7 +1043,7 @@ class Judge:
                 # An answer that could be an older map is read once more later.
                 sure = source == "websocket" and not self._recounted(at)
                 told = at
-                if self._held_back(at, source):
+                if self._held_back(at):
                     told = next((one for one, _, _ in arrivals if one >= at + 60), self.now)
                 found.append((version.at, told + (0 if sure else RECOVERED)))
             last = max(last, index)
@@ -1027,7 +1063,9 @@ class Judge:
         if "history" in self.spoiled or "official" in str(rows):
             return
         lost = self.episodes.get(rid, set()) - {row["observed_started_at"] for row in rows}
-        if lost and len(rows) < 100:
+        # The journal of before returns with the first save after its file can be read again.
+        returned = self.world.readable and self.now - self.disk_trouble > 2 * SAVED
+        if lost and len(rows) < 100 and returned:
             self.fail("the journal lost an alert", rid, len(lost))
         spans = [
             (self._moment(row["observed_started_at"]), self._moment(row["observed_cleared_at"]) or self.now)
@@ -1036,11 +1074,24 @@ class Judge:
         if any(later[0] < earlier[1] - 1 for earlier, later in pairwise(spans)):
             self.fail("alerts overlap in the journal", rid)
         if len(rows) < 100:
-            self._judge_edges(rid, spans)
+            self._judge_edges(rid, spans, -1e9 if returned else self.session)
+            if returned:
+                self._judge_announced(rid, spans)
 
-    def _judge_edges(self, rid: str, spans: list[tuple[float, float]]) -> None:
-        """Every start and end that was watched is in the journal, and nothing else is."""
-        first, unseen, lags = self.first_data[rid], self._merged(self._unseen(rid)), self._lags()
+    def _judge_announced(self, rid: str, spans: list[tuple[float, float]]) -> None:
+        """What was announced as a start was watched, whatever became of the time after it."""
+        for at, _run, one, said in self.events:
+            if one != rid or said["event_type"] != "started" or any(start < at <= end for start, end in self.off):
+                continue  # Only a crash or a broken disk may lose it.
+            if not any(abs(start - at) <= PUSHED for start, _ in spans):
+                self.fail("the journal has not an alert that was announced", rid, round(self.now - at))
+
+    def _judge_edges(self, rid: str, spans: list[tuple[float, float]], since: float) -> None:
+        """Every start and end that was watched is in the journal, and nothing else is.
+
+        `since`: when this run began, while its file with what came before cannot be read.
+        """
+        first, unseen, lags = max(self.first_data[rid], since), self._merged(self._unseen(rid)), self._lags()
 
         def near(at: float, others: list[float]) -> bool:
             """A change is told when its map arrives."""

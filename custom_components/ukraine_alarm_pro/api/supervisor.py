@@ -231,7 +231,7 @@ class TransportSupervisor:
                 if self.poll_source == SOURCE_SIREN
                 else HTTP_MAP_MAX_LAG_SECONDS
             )
-            return requested - self._published_at < lag
+            return requested < self._published_at + lag
         if snap.order is None:
             newest = max(self._published_at, self._numbered_at)
             return requested - newest < UNNUMBERED_MAP_GUARD_SECONDS
@@ -267,12 +267,17 @@ class TransportSupervisor:
         self._watchdog_task = self._task_factory(self._watchdog(), "transport-watchdog")
         self._seed_task = self._task_factory(self._seed(), "initial-seed")
 
-    def hold_seed(self, seconds: float) -> None:
-        """Delay the first HTTP request: the restored map is newer than the cache.
+    def hold_seed(self, age: float) -> None:
+        """A map confirmed `age` seconds ago was restored: no older copy may replace it.
 
-        Whoever asks first waits: without a stream that is the polling fallback.
+        Whoever asks over HTTP first waits for the official cache: without a
+        stream that is the polling fallback. The proxy can be further behind,
+        so the restored map also counts as a publication.
         """
-        self._http_not_before = max(self._http_not_before, time.monotonic() + seconds)
+        self._published_at = time.monotonic() - age
+        self._http_not_before = max(
+            self._http_not_before, self._published_at + HTTP_MAP_MAX_LAG_SECONDS
+        )
 
     async def _resync(self) -> None:
         """Fetch the map after a lost publication: a reconnect serves no history.
@@ -336,13 +341,20 @@ class TransportSupervisor:
             await asyncio.sleep(max(delay, 0.0))
             if left and self._order is None:
                 continue  # Nothing yet to tell an older answer by.
-            due = time.monotonic()
-            attempt = 0
-            while self.mode == MODE_WS and not await self._read_again(due) and not left:
-                await asyncio.sleep(
-                    self._next_seed_delay(attempt) * (1 + _RNG.random() * 0.2)
-                )
-                attempt += 1
+            await self._read_until_taken(retry=not left)
+        if self.mode == MODE_WS and self.poll_source == SOURCE_SIREN:
+            # Its copy can be further behind than the official one.
+            await asyncio.sleep(UNNUMBERED_MAP_GUARD_SECONDS - HTTP_MAP_MAX_LAG_SECONDS)
+            await self._read_until_taken(retry=True)
+
+    async def _read_until_taken(self, *, retry: bool) -> None:
+        due = time.monotonic()
+        attempt = 0
+        while self.mode == MODE_WS and not await self._read_again(due) and retry:
+            await asyncio.sleep(
+                self._next_seed_delay(attempt) * (1 + _RNG.random() * 0.2)
+            )
+            attempt += 1
 
     async def _read_again(self, due: float) -> bool:
         """Accept an HTTP map requested at `due` or later."""
@@ -577,6 +589,7 @@ class TransportSupervisor:
     async def _poll_loop(self) -> None:
         while True:
             revision = self.snapshot_revision
+            started = time.monotonic()
             snap = await self._fetch_poll("Poll fallback failed")
             if snap is not None:
                 self._poll_failures = 0
@@ -594,7 +607,8 @@ class TransportSupervisor:
                     self._poll_interval
                     * 2 ** min(self._poll_failures - 1, 4)
                     * (1 + _RNG.random() * 0.2),
-                    300.0,
+                    # Two sources that time out take a minute of the five.
+                    max(300.0 - (time.monotonic() - started), self._poll_interval),
                 )
             )
             await asyncio.sleep(max(delay, self._poll_retry_after))

@@ -63,8 +63,6 @@ class RegionSensor(UapEntity, SensorEntity):
     def __init__(self, coordinator, entry_id, region_id, info) -> None:
         super().__init__(coordinator, entry_id)
         self._region_id = region_id
-        self._ancestors = info["ancestors"]
-        self._descendants = info.get("descendants", [])
         # The region name comes from the feed; only the suffix is translated.
         self._region_name = info["name"]
         self._attr_translation_placeholders = {"region": info["name"]}
@@ -88,9 +86,7 @@ class RegionSensor(UapEntity, SensorEntity):
         super()._handle_coordinator_update()
 
     def _view(self) -> RegionView | None:
-        return self.coordinator.region_view(
-            self._region_id, self._ancestors, self._descendants
-        )
+        return self.coordinator.region_view(self._region_id)
 
 
 class RegionThreatSensor(RegionSensor):

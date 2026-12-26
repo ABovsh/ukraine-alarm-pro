@@ -38,8 +38,6 @@ class RegionAlertBinarySensor(UapEntity, BinarySensorEntity):
     def __init__(self, coordinator, entry_id, region_id, info) -> None:
         super().__init__(coordinator, entry_id)
         self._region_id = region_id
-        self._ancestors = info["ancestors"]
-        self._descendants = info.get("descendants", [])
         # The region name comes from the feed; only the suffix is translated.
         self._attr_translation_placeholders = {"region": info["name"]}
         self._attr_unique_id = f"{entry_id}_{region_id}_alert"
@@ -47,9 +45,7 @@ class RegionAlertBinarySensor(UapEntity, BinarySensorEntity):
 
     @property
     def is_on(self) -> bool | None:
-        view = self.coordinator.region_view(
-            self._region_id, self._ancestors, self._descendants
-        )
+        view = self.coordinator.region_view(self._region_id)
         if view is None:
             return None
         return view.threat is not ThreatLevel.NONE

@@ -416,13 +416,13 @@ async def test_region_views_are_retained_for_unaffected_regions(
     entry, push = await _setup(hass)
     push(Snapshot())
     coordinator = entry.runtime_data
-    view = coordinator.region_view("703", ["75", "14"], [])
+    view = coordinator.region_view("703")
     push(
         parse_alert_payload(
             {"alerts": [{"regionId": "31", "activeAlerts": [{"type": "AIR"}]}]}
         )
     )
-    assert coordinator.region_view("703", ["75", "14"], []) is view
+    assert coordinator.region_view("703") is view
 
 
 async def test_history_write_uses_immutable_snapshot_and_serial_lock():

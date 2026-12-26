@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from .fleet import Plan, run_lives
+from .mutants import LIVES
 from .plans import KNOWN_BUGS
 from .shrink import kinds
 
@@ -68,7 +69,7 @@ def score(
 
 
 def verify(jobs: int | None = None) -> int:
-    """Each stored life breaks on the release that had its bug and holds here."""
+    """Each stored life breaks on the release that had its bug and holds here; the rules notice each mutation."""
     bugs = [bug for bug in known_bugs() if "life" in bug]
     held = run_lives([bug["life"] for bug in bugs], jobs=jobs)
     wrong = 0
@@ -83,7 +84,13 @@ def verify(jobs: int | None = None) -> int:
             if not kinds(result) & set(bug["signs"]):
                 wrong += 1
                 print(f"no longer noticed on {release}: {bug['id']}")
-    print(f"{len(bugs)} stored lives, {wrong} wrong")
+    whole = run_lives([life for _, _, life in LIVES], jobs=jobs)
+    mutated = run_lives([{**life, "mutant": mutant} for mutant, _, life in LIVES], jobs=jobs)
+    for (mutant, sign, _life), good, bad in zip(LIVES, whole, mutated, strict=True):
+        if good["failures"] or sign not in kinds(bad):
+            wrong += 1
+            print(f"a rule is blind to: {mutant}: {sign}" if not good["failures"] else f"broken unharmed: {mutant}")
+    print(f"{len(bugs)} stored lives and {len(LIVES)} mutations, {wrong} wrong")
     return 1 if wrong else 0
 
 

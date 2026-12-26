@@ -13,7 +13,7 @@ import random
 from pathlib import Path
 from typing import Any
 
-from .feed import THREATS, TREE
+from .feed import SIREN_LAG, SIREN_LAG_LONG, THREATS, TREE
 
 Step = list[Any]
 KNOWN_BUGS = Path(__file__).with_name("known_bugs.json")
@@ -117,7 +117,7 @@ class Author:
             "a lost update": ([["damage", "lost"]], []),
             "updates in one frame": ([["batch", dice.choice((2, 3))]], []),
             "an overtaken update": ([["late"]], []),
-            "no flags of country threats": ([["notes_damage", dice.choice(("no_flags", "empty", "no_mig_flag"))]], []),
+            "no flags of country threats": ([["notes_damage", dice.choice(("no_flags", "empty", "no_mig_flag", "bare_flight"))]], []),
             "no launch flags": ([["notes_damage", "no_launch_flags"]], []),
             "numbers from the start": ([["recount"]], []),
             "a full disk": ([["disk", False]], [["wait", 700], ["disk", True], ["wait", 700]]),
@@ -198,6 +198,7 @@ class Author:
             "before": before,
             "seed": self.seed, "regions": self.regions, "steps": steps, "notify": dice.random() < 0.3,
             "numbered": dice.random() < 0.9, "echo": dice.random() < 0.4, "front": dice.random() < 0.8,
+            "siren_lag": dice.choice((SIREN_LAG, SIREN_LAG, SIREN_LAG_LONG)),
             "saved_tree": dice.random() < 0.85, "start": dice.choice(STARTS) + dice.randrange(0, 86400),
         }
 
@@ -276,7 +277,11 @@ def random_life(seed: int) -> dict[str, Any]:
 def remixed_life(seed: int) -> dict[str, Any]:
     """Two past bugs in one life, their waits varied: bugs come in clusters."""
     dice = random.Random(seed)
-    bugs = [bug["life"] for bug in json.loads(KNOWN_BUGS.read_text(encoding="utf-8")) if "life" in bug]
+    # Until the list is whole again, up to a day later, a district that it lacks is rightly missed.
+    bugs = [
+        bug["life"] for bug in json.loads(KNOWN_BUGS.read_text(encoding="utf-8"))
+        if "life" in bug and ["trouble", "tree", "one_lost"] not in bug["life"]["steps"]
+    ]
     first, second = dice.sample(bugs, 2)
     steps: list[Step] = []
     for name, *args in [*first["steps"], ["wait", 300], *second["steps"]]:

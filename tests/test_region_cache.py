@@ -2,7 +2,7 @@
 
 import copy
 from datetime import timedelta
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant import config_entries
@@ -16,6 +16,8 @@ from custom_components.ukraine_alarm_pro.const import DOMAIN
 from custom_components.ukraine_alarm_pro.regions import (
     REGION_CACHE_KEY,
     async_get_region_tree,
+    async_load_saved_tree,
+    async_refresh_region_cache,
     validate_region_tree,
 )
 
@@ -220,19 +222,71 @@ async def test_first_install_without_network_offers_a_retry(
     assert result["errors"] in (None, {})
 
 
-async def test_stale_cache_is_refreshed_in_the_background(hass: HomeAssistant, hass_storage):
-    from custom_components.ukraine_alarm_pro.regions import async_refresh_region_cache
-
+async def test_stale_cache_is_refreshed_in_the_background(hass: HomeAssistant, hass_storage, freezer):
     with patch(FETCH, return_value=REGIONS_TREE) as fetch:
         await async_refresh_region_cache(hass)
-        await async_refresh_region_cache(hass)  # fresh: no second request
-        assert fetch.call_count == 1
+        freezer.tick(1800)
+        await async_refresh_region_cache(hass)  # the first list, asked for again
+        await async_refresh_region_cache(hass)  # fresh: no further request
+        assert fetch.call_count == 2
     hass_storage[REGION_CACHE_KEY]["data"]["fetched_at"] = (
         dt_util.utcnow() - timedelta(days=2)
     ).isoformat()
     with patch(FETCH, return_value=REGIONS_TREE) as fetch:
         await async_refresh_region_cache(hass)
         assert fetch.call_count == 1
+
+
+@pytest.mark.parametrize("restart", [False, True])
+async def test_a_list_that_lost_regions_is_checked_every_hour_for_a_day(
+    hass: HomeAssistant, hass_storage, freezer, restart
+):
+    """One district may be missing by mistake, also twice in a row and across a restart."""
+    smaller = copy.deepcopy(REGIONS_TREE)
+    smaller["states"][0]["regionChildIds"][0]["regionChildIds"] = []
+    fetch = AsyncMock(return_value=REGIONS_TREE)
+    await async_get_region_tree(hass, fetch)
+    fetch.return_value = smaller
+    await async_get_region_tree(hass, fetch)
+    for hour in range(1, 4):
+        if restart:
+            for key in [key for key in hass.data if str(key).startswith(DOMAIN)]:
+                del hass.data[key]
+            await async_load_saved_tree(hass)
+        freezer.tick(3600)
+        await async_refresh_region_cache(hass, fetch)
+        assert fetch.call_count == 2 + hour
+    # A reform: after a day the smaller list is the list.
+    freezer.tick(86400)
+    await async_refresh_region_cache(hass, fetch)
+    calls = fetch.call_count
+    freezer.tick(3600)
+    await async_refresh_region_cache(hass, fetch)
+    assert fetch.call_count == calls
+
+
+async def test_the_very_first_list_is_checked_again_later(hass: HomeAssistant, freezer):
+    """Nothing tells whether it is whole, and a district it lacks would be missed for a day."""
+    fetch = AsyncMock(return_value=REGIONS_TREE)
+    for _ in range(2):  # The form reads it, and so does the start.
+        await async_get_region_tree(hass, fetch)
+    freezer.tick(600)
+    for _ in range(4):
+        await async_refresh_region_cache(hass, fetch)
+        freezer.tick(3600)
+    assert fetch.call_count == 4
+
+
+async def test_a_whole_list_ends_the_hourly_questions(hass: HomeAssistant, freezer):
+    smaller = copy.deepcopy(REGIONS_TREE)
+    smaller["states"][0]["regionChildIds"][0]["regionChildIds"] = []
+    fetch = AsyncMock(side_effect=[REGIONS_TREE, smaller, REGIONS_TREE])
+    await async_get_region_tree(hass, fetch)
+    await async_get_region_tree(hass, fetch)
+    for _ in range(3):
+        freezer.tick(3600)
+        await async_refresh_region_cache(hass, fetch)
+    assert fetch.call_count == 3
 
 
 async def test_a_cache_stamp_without_offset_is_refetched_not_fatal(hass: HomeAssistant, hass_storage):

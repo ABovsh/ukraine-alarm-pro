@@ -437,6 +437,75 @@ async def test_an_oblast_without_districts_is_completed_once_a_list_arrives(
         assert entry.data["regions"]["14"]["descendants"] == ["114", "703"]
 
 
+@pytest.mark.parametrize("saved_list", [True, False], ids=["at-start-up", "when-a-list-arrives"])
+async def test_a_missing_district_is_added_from_a_whole_list(
+    hass: HomeAssistant, enable_custom_integrations, saved_list
+):
+    """A list without one district is not visibly damaged, but its alerts would be missed for good."""
+    from custom_components.ukraine_alarm_pro.regions import async_get_region_tree
+
+    if saved_list:
+        await async_get_region_tree(hass, AsyncMock(return_value=TREE))
+    saved = {"14": {"name": "Сумська область", "ancestors": [], "descendants": ["703", "gone"]}}
+    entry = MockConfigEntry(domain=DOMAIN, data={"regions": saved}, entry_id="one-missing")
+    entry.add_to_hass(hass)
+    with patch(
+        "custom_components.ukraine_alarm_pro.TransportSupervisor",
+        side_effect=lambda **_: _mock_supervisor(),
+    ) as started:
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        for _ in range(2):
+            await async_get_region_tree(hass, AsyncMock(return_value=TREE))
+            await hass.async_block_till_done()
+    # A district that the list does not know at all is kept, as in Configure.
+    assert sorted(entry.data["regions"]["14"]["descendants"]) == ["114", "703", "gone"]
+    assert started.call_count == 1  # A reload would make every region start anew.
+
+
+async def test_a_district_added_while_running_shows_its_alert_and_silences_no_other(
+    hass: HomeAssistant, enable_custom_integrations
+):
+    from custom_components.ukraine_alarm_pro.regions import async_get_region_tree
+
+    regions = {
+        "14": {"name": "Сумська область", "ancestors": [], "descendants": ["703"]},
+        "31": {"name": "м. Київ", "ancestors": [], "descendants": []},
+    }
+    entry = MockConfigEntry(domain=DOMAIN, data={"regions": regions}, entry_id="in-place")
+    entry.add_to_hass(hass)
+    supervisor = _mock_supervisor()
+    with patch("custom_components.ukraine_alarm_pro.TransportSupervisor", return_value=supervisor):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        push = supervisor.set_listener.call_args[0][0]
+        coordinator = entry.runtime_data
+        push(RAION_AIR)
+        await hass.async_block_till_done()
+        assert hass.states.get("binary_sensor.uap_14_alert").state == "off"
+        kyiv = hass.states.get("event.uap_31_event")
+
+        await async_get_region_tree(hass, AsyncMock(return_value=TREE))
+        await hass.async_block_till_done()
+        assert entry.runtime_data is coordinator
+        assert hass.states.get("binary_sensor.uap_14_alert").state == "on"
+        # Nobody saw it start, so it is not announced as a new alert.
+        assert hass.states.get("event.uap_14_event").attributes["event_type"] == "resynced"
+        assert hass.states.get("event.uap_31_event") == kyiv
+
+        air = [{"type": "AIR", "lastUpdate": "2026-07-25T07:00:00Z"}]
+        push(parse_alert_payload({"alerts": [{"regionId": "31", "activeAlerts": air}]}))
+        await hass.async_block_till_done()
+        assert hass.states.get("event.uap_31_event").attributes["event_type"] == "started"
+        assert hass.states.get("event.uap_14_event").attributes["event_type"] == "cleared"
+
+        # Another choice of regions still rebuilds the entities.
+        hass.config_entries.async_update_entry(entry, data={"regions": {"31": regions["31"]}})
+        await hass.async_block_till_done()
+        assert entry.runtime_data is not coordinator
+        assert hass.states.get("binary_sensor.uap_14_alert") is None
+
+
 async def test_setup_survives_an_unreachable_region_tree(
     hass: HomeAssistant, enable_custom_integrations
 ):

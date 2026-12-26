@@ -21,6 +21,7 @@ INTENDED = Path(__file__).with_name("intended.json")
 RELEASE = re.compile(r"v(\d+)\.(\d+)\.(\d+)$")
 # Two versions may read the map at slightly different moments.
 ABSOLUTE, SECONDS = 0.5, 900
+MOMENT = re.compile(r"(\d{4}-\d\d-\d\dT[\d:.]+(?:[+-]\d\d:\d\d|Z)?)")
 
 
 def last_release() -> str:
@@ -46,6 +47,10 @@ def alike(old: str | None, new: str | None) -> bool:
         return True
     if old is None or new is None:
         return False
+    parts = MOMENT.split(old), MOMENT.split(new)
+    if len(parts[0]) == len(parts[1]) > 1 and any(parts[0][::2]):
+        # Moments within what a card was sent: each may differ as a sensor's may.
+        return all(alike(before, after) for before, after in zip(*parts, strict=True))
     try:
         before, after = float(old), float(new)
     except ValueError:

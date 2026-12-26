@@ -32,11 +32,15 @@ def main() -> None:
 
     assert Path(custom_components.__path__[0]).parent == integration
     from tests_sim.life import run_life
+    from tests_sim.mutants import broken_on_purpose
 
     results = sys.stdout
     sys.stdout = sys.stderr
     for line in sys.stdin:
-        print(json.dumps(run_life(json.loads(line)), default=str), file=results, flush=True)
+        plan = json.loads(line)
+        with broken_on_purpose(plan.get("mutant")):
+            result = run_life(plan)
+        print(json.dumps(result, default=str), file=results, flush=True)
 
 
 if __name__ == "__main__":

@@ -124,6 +124,9 @@ class ChainedPollTransport:
         self._failures = 0
         self._probed_at = 0.0
         self._probe_took_turn = False
+        # A probe of the preferred source met no network: the next request goes
+        # there as soon as another source has shown that the network is back.
+        self._probe_owed = False
         self.on_switch: Callable[[], None] | None = None
 
     @property
@@ -139,14 +142,18 @@ class ChainedPollTransport:
         self._current = index
         self._failures = 0
         self._probed_at = time.monotonic()
-        self._probe_took_turn = False
+        self._probe_took_turn = self._probe_owed = False
         if self.on_switch is not None:
             self.on_switch()
 
     async def fetch(self) -> Snapshot:
-        due = self._current and time.monotonic() - self._probed_at >= self._probe_after
+        due = self._current and (
+            time.monotonic() - self._probed_at >= self._probe_after
+            or (self._probe_owed and not self._failures)
+        )
         if due and not self._probe_took_turn:
             self._probed_at = time.monotonic()
+            self._probe_owed = False
             try:
                 snap = await self._sources[0].fetch()
             except TransportError as err:
@@ -155,7 +162,7 @@ class ChainedPollTransport:
                     # row would make the first map after an outage come later.
                     # Servers that answer with errors are asked minutes apart, so
                     # there a turn would cost more than it saves.
-                    self._probe_took_turn = True
+                    self._probe_took_turn = self._probe_owed = True
                     raise
             else:
                 self._use(0)

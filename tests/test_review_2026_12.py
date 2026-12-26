@@ -256,6 +256,29 @@ async def test_r8_incomplete_frame_keeps_launch_only_for_the_same_flight(
         assert hass.states.get(EVENT) == launch_event
 
 
+@pytest.mark.parametrize("known", ["type", "startDate", None])
+async def test_a_frame_that_leaves_out_the_flight_does_not_repeat_the_launch(
+    hass, enable_custom_integrations, known
+):
+    """A missing time or airfield is no evidence of another flight."""
+    _, push = await _setup(hass)
+    flight = {"type": "Mozdok", "startDate": "2026-12-17T01:00:00Z"}
+    push(parse_alert_payload(_feed([flight])))
+    push(parse_alert_payload(_feed([flight], rockets=True)))
+    await hass.async_block_till_done()
+    launch_event, launch = hass.states.get(EVENT), hass.states.get(STATUS)
+    assert launch_event.attributes["event_type"] == "launch"
+
+    bare = _feed([{known: flight[known]}] if known else [{"other": 1}])
+    bare["mapNotifications"] = {}
+    push(parse_alert_payload(bare))
+    await hass.async_block_till_done()
+    assert hass.states.get(STATUS) == launch
+    push(parse_alert_payload(_feed([flight], rockets=True)))
+    await hass.async_block_till_done()
+    assert hass.states.get(EVENT) == launch_event
+
+
 async def test_r4_resync_after_a_long_quiet_waits_out_the_cache_of_the_lost_change(monkeypatch):
     # The socket has been quiet for longer than the cache lag; the damaged
     # publication carries a new alert. HTTP still serves the pre-loss map for a

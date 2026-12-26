@@ -67,6 +67,11 @@ from .store import CheckedStore
 _LOGGER = logging.getLogger(__name__)
 
 
+def _may_be_the_same_flight(mig: MigState, known: MigState) -> bool:
+    """A frame can leave out the airfield or the time: that is no other flight."""
+    return mig.airfield in (known.airfield, "unknown") and mig.since in (known.since, "")
+
+
 class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
     """Holds the latest snapshot; updates are pushed, never polled."""
 
@@ -105,14 +110,12 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
         self._save_failed = False
         self._history_save_failed = False
         self.changed_regions: set[str] | None = None
+        # The regions above and below each chosen one, and the reverse.
+        self._around: dict[str, tuple[list[str], list[str]]] = {}
         self._dependents: dict[str, set[str]] = {}
-        for rid, info in self._regions.items():
-            for source in (
-                rid,
-                *info.get("ancestors", []),
-                *info.get("descendants", []),
-            ):
-                self._dependents.setdefault(source, set()).add(rid)
+        self._read_regions()
+        # The regions of the entry as completed while it runs: no reload for these.
+        self.completed_regions: dict[str, dict[str, Any]] | None = None
         self.percentages: dict[tuple[str, int], dict[str, Any]] = {}
         self._percentage_listeners: list = []
         self.journal_regions: frozenset[str] | None = None
@@ -372,7 +375,7 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
                 not snap.mig_launch_known
                 and previous is not None
                 and previous.status == "launch"
-                and (mig.airfield, mig.since) == (previous.airfield, previous.since)
+                and _may_be_the_same_flight(mig, previous)
             ):
                 mig = previous
             changed = mig != previous
@@ -399,7 +402,7 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
         announced = self._mig_announced
         if (
             announced is not None and announced.status == "launch" and not launch_known
-            and (mig.airfield, mig.since) == (announced.airfield, announced.since)
+            and _may_be_the_same_flight(mig, announced)
         ):
             # The same flight without its launch flag: the launch stays announced.
             return
@@ -509,7 +512,7 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
                 and rid not in self.changed_regions
             ):
                 continue
-            view = self.region_view(rid, info["ancestors"], info.get("descendants", []))
+            view = self.region_view(rid)
             if view is not None:
                 states[rid] = (info["name"], RegionState.from_view(view))
         self.events.accept(
@@ -587,7 +590,41 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
     def _regions(self) -> dict[str, dict[str, Any]]:
         return self.config_entry.data.get(CONF_REGIONS, {})
 
-    def region_view(self, region_id: str, ancestors, descendants) -> RegionView | None:
+    def _read_regions(self) -> None:
+        self._around = {
+            rid: (info.get("ancestors", []), info.get("descendants", []))
+            for rid, info in self._regions.items()
+        }
+        self._dependents = {}
+        for rid, (ancestors, descendants) in self._around.items():
+            for source in (rid, *ancestors, *descendants):
+                self._dependents.setdefault(source, set()).add(rid)
+
+    @callback
+    def async_regions_completed(self) -> None:
+        """The entry has learnt of districts it lacked: show their alerts from now on.
+
+        Without a reload, which would make every region start anew and an alert
+        of that moment pass for one that was already there. What a completed
+        region said before is no evidence, so its journal has a gap here.
+        """
+        before = self._around
+        self._read_regions()
+        completed = {rid for rid, around in self._around.items() if around != before.get(rid)}
+        self.async_tree_changed()
+        if not self.events.bootstrapped or self.is_stale:
+            return  # The next map is reported as a recovery anyway.
+        self.history.mark_gap(completed)
+        states = {
+            rid: (self._regions[rid]["name"], RegionState.from_view(view))
+            for rid in completed if (view := self.region_view(rid)) is not None
+        }
+        self.events.accept(
+            states, origin=ORIGIN_RECOVERY, observed_at=dt_util.utcnow().isoformat()
+        )
+        self.async_update_percentages(region_ids=completed)
+
+    def region_view(self, region_id: str) -> RegionView | None:
         """The region's aggregated alerts, computed once per accepted map.
 
         Six entities per region read it on every update; aggregating in each
@@ -595,8 +632,9 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
         through a reload, which builds a new coordinator, or async_tree_changed.
         """
         snap = self.data
-        if snap is None:
+        if snap is None or region_id not in self._around:
             return None
+        ancestors, descendants = self._around[region_id]
         if snap is not self._views_of:
             self._views = {}
             self._views_of = snap
@@ -630,8 +668,8 @@ class AlarmCoordinator(DataUpdateCoordinator[Snapshot]):
 
     def alert_in_selected_regions(self) -> bool:
         """Any configured region under alert; the watchdog then checks sooner."""
-        for rid, info in self._regions.items():
-            view = self.region_view(rid, info["ancestors"], info.get("descendants", []))
+        for rid in self._regions:
+            view = self.region_view(rid)
             if view is not None and view.threat is not ThreatLevel.NONE:
                 return True
         return False

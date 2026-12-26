@@ -25,7 +25,8 @@ import aiohttp
 TEXT, CLOSED = aiohttp.WSMsgType.TEXT, aiohttp.WSMsgType.CLOSED
 # The official map answers from a cache measured up to 35 s behind the stream.
 HTTP_LAG = 35.0
-SIREN_LAG = 60.0
+# The proxy says nothing about its delay: a minute as a rule, nearly two at times.
+SIREN_LAG, SIREN_LAG_LONG = 60.0, 115.0
 # A socket whose network is gone is given up after a missed heartbeat.
 HEARTBEAT = 37.0
 OBLAST, RAION, HROMADA = "State", "District", "Community"
@@ -80,14 +81,14 @@ def load_tree() -> dict[str, Region]:
 TREE = load_tree()
 
 
-def tree_answer(without: str | None = None) -> dict[str, Any]:
-    """The region list as the proxy serves it, without the insides of one oblast."""
+def tree_answer(without: str | None = None, lost: str | None = None) -> dict[str, Any]:
+    """The region list as the proxy serves it, without the insides of one oblast, or without one district."""
 
     def node(region: Region) -> dict[str, Any]:
         children = [] if region.id == without else region.children
         return {
             "regionId": region.id, "regionName": region.name, "regionType": region.kind,
-            "regionChildIds": [node(child) for child in children],
+            "regionChildIds": [node(child) for child in children if child.id != lost],
         }
 
     return {"states": [node(region) for region in TREE.values() if region.parent is None]}
@@ -250,6 +251,7 @@ class Feed:
         # When a whole list of regions was last served.
         self.tree_at: float | None = None
         self.echo = plan.get("echo", False)
+        self.siren_lag = plan.get("siren_lag", SIREN_LAG)
         self.net = self.ws = self.http = self.siren = self.tree = "ok"
         self.slow_until = -1.0
         # Damage waiting for the next publication, and how many messages share its frame.
@@ -268,6 +270,8 @@ class Feed:
         self.asked = asyncio.Event()
         # (time, version index, source) of every usable map that reached the integration.
         self.good: list[tuple[float, int, str]] = []
+        # When the HTTP answer of that time was asked for.
+        self.asked_at: dict[float, float] = {}
         # The same for the country threats, with the damage of that frame.
         self.good_notes: list[tuple[float, int, str | None]] = []
         self.timers: set[asyncio.TimerHandle] = set()
@@ -386,6 +390,8 @@ class Feed:
         flights = [] if mig.status == "none" else [{"type": mig.airfield, "startDate": when(mig)}]
         if damage == "empty":
             notes = {}
+        elif damage == "bare_flight":
+            notes, flights = {}, [{"type": flight["type"]} for flight in flights]
         elif damage == "no_mig_flag":
             notes, flights = {key: value for key, value in notes.items() if key != "hasMig"}, []
         elif damage == "no_flags":
@@ -507,7 +513,7 @@ class Feed:
         if "mapUpdate" in url:
             return await self._map_answer("official", self.http, HTTP_LAG, headers, timeout)
         if url.endswith("/alerts"):
-            return await self._map_answer("siren", self.siren, SIREN_LAG, headers, timeout)
+            return await self._map_answer("siren", self.siren, self.siren_lag, headers, timeout)
         await self._travel("other", timeout)
         return Reply(404)
 
@@ -525,11 +531,13 @@ class Feed:
             return Reply(502)
         if self.tree == "ok":
             self.tree_at = self.clock.monotonic()
-        return Reply(200, json.dumps(tree_answer("22" if self.tree == "partial" else None)))
+        return Reply(200, json.dumps(tree_answer(
+            "22" if self.tree == "partial" else None, "124" if self.tree == "one_lost" else None)))
 
     async def _map_answer(self, kind: str, state: str, lag: float, headers: Any, timeout: Any) -> Reply:
         self.busy += 1
         self.asked.set()
+        asked_at = self.clock.monotonic()
         try:
             # The server reads its cache when the request arrives, not when the answer does.
             index = self.version_at(self.clock.monotonic() - self._chance(f"{kind} lag", 0.3, lag))
@@ -552,6 +560,7 @@ class Feed:
         now = self.clock.monotonic()
         if index >= max((row[1] for row in self.good), default=0):
             self.good.append((now, index, kind))
+            self.asked_at[now] = asked_at
         if kind == "official":
             body = self._map(index)
             body["mapNotifications"], body["migAlerts"] = {}, []

@@ -7,13 +7,13 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### 🐛 Fixed
 
-- **An oblast always gets the alerts of its raions.** One chosen from a damaged list of regions could miss them for good. Such a list is now refused, and affected oblasts repair themselves.
-- **A reload no longer brings back an older map.** For up to a minute an ended alert could return, or a new one could go off.
+- **An oblast gets the alerts of all its raions.** One chosen from a damaged list of regions could miss some for good. Affected oblasts now repair themselves once a whole list arrives, without a reload.
+- **A reload no longer brings back an older map.** An ended alert could return, or a new one could go off, for a minute, and for up to 13 when the official map failed just then.
 - **A lost connection no longer brings back an older map when the service sends no map numbers.** An alert could end or return by mistake for about a minute. This is a safeguard: the service sends numbers today.
 - **An ended alert no longer returns when the service restarts its map numbers.** An older copy of the map from the cache could bring it back for about two minutes.
-- **The same MiG-31K launch is no longer announced twice.** It could repeat after a connection drop, when the first message after it left out the launch.
+- **The same MiG-31K launch is no longer announced twice.** It could repeat when a message left out the launch, the airfield or the time, as after a connection drop.
 - **The stale-data event no longer gives an alert start later than its own time.** This happened when the clock of Home Assistant went back during an alert.
-- **Alerts return sooner when both map sources were down.** The official map is asked again within five minutes; before, it could be left alone for ten.
+- **Alerts return sooner when both map sources were down.** The official map is asked again within five minutes, and about a minute after the proxy answers first; before, it could be left alone for ten.
 - **A quiet day no longer shows its alert share as -0.0 %.** This happened on days with short gaps in the data.
 - **Card: the list of regions no longer cuts off the threat level on narrow phones.** A long line such as "Artillery threat · red" now wraps instead.
 

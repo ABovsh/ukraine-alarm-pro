@@ -32,7 +32,6 @@ from .const import (
     CONF_REGIONS,
     CROSS_CHECK_AFTER_SECONDS,
     DOMAIN,
-    HTTP_MAP_MAX_LAG_SECONDS,
     ISSUE_COUNTRY_FEED_UNAVAILABLE,
     ISSUE_FEED_UNAVAILABLE,
     ISSUE_WS_UNAVAILABLE,
@@ -52,7 +51,12 @@ from .history import (
 )
 from .journal import async_register_journal
 from .models import Snapshot
-from .regions import REGION_TREE_KEY, async_load_saved_tree, lacks_districts
+from .regions import (
+    REGION_TREE_KEY,
+    async_load_saved_tree,
+    descendants_in,
+    lacks_districts,
+)
 from .store import CheckedStore
 from .support import async_register_support_summary
 
@@ -142,6 +146,11 @@ async def async_setup_entry(
     # Older versions warned about the polling fallback itself; that is not a
     # user problem, so drop a leftover issue on upgrade.
     ir.async_delete_issue(hass, DOMAIN, ISSUE_WS_UNAVAILABLE)
+    # Before the first map: coverage read without the tree and again with it
+    # would look like a change of the alert.
+    await async_load_saved_tree(hass)
+    # And before anything reads the chosen regions, so this costs no reload.
+    _async_complete_regions(hass, entry)
     session = async_get_clientsession(hass)
     # One map answer covers every region: the official snapshot first, the
     # volunteer proxy when it fails; country-wide data stays WebSocket-only.
@@ -154,16 +163,13 @@ async def async_setup_entry(
     store: Store = CheckedStore(hass, STORAGE_VERSION, STORAGE_KEY)
     coordinator = AlarmCoordinator(hass, entry, supervisor, store)
     supervisor.alert_active = coordinator.alert_in_selected_regions
-    # Before the first map: coverage read without the tree and again with it
-    # would look like a change of the alert.
-    await async_load_saved_tree(hass)
     # Before the transports start, so a snapshot that arrives while the disk
     # read is in flight is not overwritten by the older stored one.
     await coordinator.async_restore()
     if coordinator.restored_age is not None:
         # A fast reload: an HTTP answer still cached from before the restored
         # map was confirmed would roll it back and mark the old map fresh.
-        supervisor.hold_seed(max(HTTP_MAP_MAX_LAG_SECONDS - coordinator.restored_age, 0.0))
+        supervisor.hold_seed(coordinator.restored_age)
     await coordinator.history.async_load()
     entry.async_on_unload(
         coordinator.events.add_listener(None, coordinator.history.handle_event)
@@ -199,7 +205,7 @@ async def async_setup_entry(
     @callback
     def _on_tree() -> None:
         coordinator.async_tree_changed()
-        _async_complete_regions(hass, entry)
+        _async_complete_regions(hass, entry, coordinator)
 
     entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_TREE, _on_tree))
     coordinator.async_update_percentages()
@@ -279,6 +285,8 @@ async def _async_reload_entry(
     hass: HomeAssistant, entry: UkraineAlarmProConfigEntry
 ) -> None:
     """Rebuild the entities after the region selection changed."""
+    if entry.data.get(CONF_REGIONS) == entry.runtime_data.completed_regions:
+        return  # The same selection; the running coordinator knows its new districts.
     await hass.config_entries.async_reload(entry.entry_id)
 
 
@@ -390,25 +398,43 @@ async def _async_backfill_descendants(
             err,
         )
         return
-    _async_complete_regions(hass, entry)
+    _async_complete_regions(hass, entry, entry.runtime_data)
 
 
 @callback
-def _async_complete_regions(hass: HomeAssistant, entry: UkraineAlarmProConfigEntry) -> None:
+def _async_complete_regions(
+    hass: HomeAssistant,
+    entry: UkraineAlarmProConfigEntry,
+    coordinator: AlarmCoordinator | None = None,
+) -> None:
     """Add descendant ids so a raion-level alert reaches the oblast sensor.
 
-    Called again whenever a new tree arrives: the proxy may be down at start-up.
-    Writing them back triggers the update listener, which reloads the entry
-    with the completed region data.
+    Called at start-up and whenever another list arrives: the proxy may be down
+    at start-up, and the list an oblast was chosen from may have lacked a part.
+    Once the entry runs, its `coordinator` takes them over without a reload.
     """
     flat = hass.data.get(REGION_TREE_KEY)
-    if not flat or not _incomplete(entry):
+    if not flat:
         return
-    regions: dict[str, dict[str, Any]] = entry.data[CONF_REGIONS]
+    regions: dict[str, dict[str, Any]] = entry.data.get(CONF_REGIONS, {})
     updated = {
-        rid: {**info, "descendants": flat.get(rid, info).get("descendants", [])}
+        rid: {
+            **info,
+            "descendants": descendants_in(flat, rid, info)
+            if rid in flat
+            else info.get("descendants", []),
+        }
         for rid, info in regions.items()
     }
+    if all(
+        "descendants" in info and set(info["descendants"]) == set(updated[rid]["descendants"])
+        for rid, info in regions.items()
+    ):
+        return
+    if coordinator is not None:
+        coordinator.completed_regions = updated
     hass.config_entries.async_update_entry(
         entry, data={**entry.data, CONF_REGIONS: updated}
     )
+    if coordinator is not None:
+        coordinator.async_regions_completed()
