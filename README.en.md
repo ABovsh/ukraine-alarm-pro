@@ -77,7 +77,7 @@ list. You can combine them, for example a list of all regions and a full card fo
 
 | Several regions and the country map | One region |
 | --- | --- |
-| <img src="docs/images/card-regions-0.19.0.png" alt="Compact list: threats under the country-wide label, a line per region with the state, duration and share of time under alert over 24 h" width="400"><br><br><img src="docs/images/card-map-districts-0.20.0.png" alt="Map with the raions under alert, four independent cities and counts by level" width="400"> | <img src="docs/images/card-full-0.20.0.png" alt="Full card: country-wide threats, status, how much longer the alert may last, alert details, day strip, statistics table and the selected day on the month chart" width="400"><br><br><img src="docs/images/card-nearby-0.20.0.png" alt="Card of a quiet region with the Alert nearby line: neighbouring raions and how long their alerts have lasted" width="400"> |
+| <img src="docs/images/card-regions-0.19.0.png" alt="Compact list: threats under the country-wide label, a line per region with the state, duration and share of time under alert over 24 h" width="400"><br><br><img src="docs/images/card-map-districts-0.20.1.png" alt="Map with the raions under alert, four independent cities and counts by level" width="400"> | <img src="docs/images/card-full-0.20.0.png" alt="Full card: country-wide threats, status, how much longer the alert may last, alert details, day strip, statistics table and the selected day on the month chart" width="400"><br><br><img src="docs/images/card-nearby-0.20.0.png" alt="Card of a quiet region with the Alert nearby line: neighbouring raions and how long their alerts have lasted" width="400"> |
 
 The values in the screenshots are examples.
 

@@ -53,6 +53,24 @@ CITY = """(() => { const g = c.shadowRoot.querySelector('.sec.map svg g.city');
   return g && [g.getAttribute('class'), Boolean(g.querySelector('.capital.own')), g.querySelector('title').textContent]; })()"""
 
 
+async def test_every_name_on_the_map_looks_the_same(page):
+    """The colour of an oblast tells its alert; a name that changes colour too would seem to mean something."""
+    await _map_card(page)
+    await page.evaluate(f"""(() => {{
+      const zhytomyr = Object.keys(MAP_DISTRICTS['10']).map((id, i) =>
+        ({{id, name: id, level: i ? 'yellow' : 'none', coverage: i ? 'whole' : 'none'}}));
+      pushMap({TILES}.concat([
+        {{id: '10', name: 'Житомирська область', level: 'yellow', coverage: 'partial', districts: zhytomyr}},
+        {{id: '21', name: 'Сумська область', level: 'yellow', coverage: 'whole'}}]));
+    }})()""")
+    await page.clock.run_for(50)
+    looks = await page.evaluate("""[...c.shadowRoot.querySelectorAll('.geography text')].map((text) => {
+      const s = getComputedStyle(text);
+      return [text.parentElement.getAttribute('class'), s.fill, s.stroke, s.strokeWidth].join(' | '); })""")
+    assert {"yellow", "yellow split", "yellow part", "red", "alert", "none"} <= {look.split(" | ")[0] for look in looks}
+    assert len({look.split(" | ", 1)[1] for look in looks}) == 1
+
+
 async def test_map_subscribes_once_with_the_card_region_and_draws_the_regions(page):
     await _map_card(page)
     assert await page.evaluate("subs.map((s) => s.msg)") == [

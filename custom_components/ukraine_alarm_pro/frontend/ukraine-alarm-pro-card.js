@@ -1951,10 +1951,10 @@ const STYLE = `<style>
   .geography { --alert: #83435e; display: grid; --red: #c23644; --yellow: #f7bc42; }
   .geography svg { grid-area: 1 / 1; display: block; width: 100%; }
   .geography { --quiet: color-mix(in srgb, var(--primary-text-color) 7%, transparent); }
-  .geography g { fill: var(--quiet); color: var(--uap-muted); }
-  .geography g.red { fill: var(--red); color: #fff; }
-  .geography g.alert { fill: var(--alert); color: #fff; }
-  .geography g.yellow { fill: var(--yellow); color: #422900; }
+  .geography g { fill: var(--quiet); }
+  .geography g.red { fill: var(--red); }
+  .geography g.alert { fill: var(--alert); }
+  .geography g.yellow { fill: var(--yellow); }
   .geography {
     --part-red: color-mix(in srgb, var(--red) 40%, var(--surface));
     --part-yellow: color-mix(in srgb, var(--yellow) 38%, var(--surface));
@@ -1974,17 +1974,12 @@ const STYLE = `<style>
   .geography .capital { stroke: var(--surface); stroke-width: 3; }
   .geography .capital.own { stroke: var(--primary-text-color); stroke-width: 6; }
   .geography .city.none .capital { fill: color-mix(in srgb, var(--primary-text-color) 14%, var(--surface)); }
-  .geography text { fill: currentColor; text-anchor: middle; font-size: 40px; font-weight: 650;
-    paint-order: stroke; stroke: var(--surface); stroke-width: 5; stroke-linejoin: round;
+  /* One look on every colour and in both themes: only the area tells the alert. */
+  .geography text { fill: #fff; text-anchor: middle; font-size: 40px; font-weight: 650;
+    paint-order: stroke; stroke: #1d1a1c; stroke-width: 7; stroke-linejoin: round;
     letter-spacing: -.04em; pointer-events: none; }
-  .geography g.red text { stroke: var(--red); }
-  .geography g.alert text { stroke: var(--alert); }
-  .geography g.yellow text { stroke: var(--yellow); }
-  .geography g.none text { fill: color-mix(in srgb, var(--primary-text-color) 60%, var(--uap-muted)); }
-  .geography :is(.oblast[fill] + text, .split text) { fill: #fff; paint-order: stroke; stroke: #372028; stroke-width: 6; }
   .geography .edge { fill: none; }
   .geography .edge:not(.own) { stroke: color-mix(in srgb, var(--primary-text-color) 50%, var(--surface)); stroke-width: 1px; }
-  .geography .part.yellow text { fill: #241802; stroke: #ffcd6c; }
   .geography text.kyiv { font-size: 38px; }
   .legend i.alert { background: var(--alert); }
   .legend i.red { background: var(--red); }

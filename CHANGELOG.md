@@ -3,18 +3,19 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
-## 0.20.1 - 2026-12-24
+## 0.20.1 - 2026-12-26
+
+### 🔧 Changed
+
+- **Card: all oblast names on the country map are white with a dark outline.** Before, a name was dark, white or grey depending on how its oblast was drawn, as if that meant something.
 
 ### 🐛 Fixed
 
-- **An oblast gets the alerts of all its raions.** One chosen from a damaged list of regions could miss some for good. Affected oblasts now repair themselves once a whole list arrives, without a reload.
-- **A reload no longer brings back an older map.** An ended alert could return, or a new one could go off, for a minute, and for up to 13 when the official map failed just then.
-- **A lost connection no longer brings back an older map when the service sends no map numbers.** An alert could end or return by mistake for about a minute. This is a safeguard: the service sends numbers today.
-- **An ended alert no longer returns when the service restarts its map numbers.** An older copy of the map from the cache could bring it back for about two minutes.
+- **An older copy of the alert map no longer replaces a newer one.** After a reload or a lost connection an ended alert could return, or a new one disappear, for up to 13 minutes.
+- **An oblast no longer misses the alerts of some of its raions.** This happened when it was chosen from an incomplete list of regions; it now completes itself once a whole list arrives.
+- **Alerts no longer wait up to ten minutes after an outage of both map sources.** The official map is now asked at least every five minutes, and the backup one every minute once it answers.
 - **The same MiG-31K launch is no longer announced twice.** It could repeat when a message left out the launch, the airfield or the time, as after a connection drop.
 - **The stale-data event no longer gives an alert start later than its own time.** This happened when the clock of Home Assistant went back during an alert.
-- **Alerts return sooner when both map sources were down.** The official map is asked again within five minutes, and about a minute after the proxy answers first; before, it could be left alone for ten.
-- **The backup map is read every minute again after a short outage.** Failures of an earlier outage could put off the next reading by up to five minutes.
 - **A quiet day no longer shows its alert share as -0.0 %.** This happened on days with short gaps in the data.
 - **Card: the list of regions no longer cuts off the threat level on narrow phones.** A long line such as "Artillery threat · red" now wraps instead.
 
