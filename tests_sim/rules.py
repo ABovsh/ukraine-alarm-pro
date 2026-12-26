@@ -263,6 +263,8 @@ class Judge:
 
     def until_settled(self) -> float:
         limit = self.limit() or RECOVERED
+        if limit == RECOVERED:
+            limit = BEHIND  # Whichever map is in use: two versions live through the same times.
         late = max(self.changed_at(rid) for rid in self.world.regions)
         return max(max(late, self.trouble, self.session) + max(limit, PUSHED) + 5 - self.now, 5.0)
 
