@@ -587,6 +587,7 @@ class TransportSupervisor:
             self._mode_listener(mode)
 
     async def _poll_loop(self) -> None:
+        self._poll_failures = 0
         while True:
             revision = self.snapshot_revision
             started = time.monotonic()
@@ -594,6 +595,8 @@ class TransportSupervisor:
             if snap is not None:
                 self._poll_failures = 0
                 self._emit_if_current(snap, revision)
+            elif revision != self.snapshot_revision:
+                self._poll_failures = 0  # Another reader has just taken a map.
             elif self._unreachable:
                 # Without a network no server needs sparing: keep the pace, so an
                 # alert from the outage is seen soon after the network is back.

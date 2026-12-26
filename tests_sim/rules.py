@@ -35,6 +35,8 @@ STALE = 900.0
 HELD_BACK = 90.0
 # So long after a numbered map a copy from the proxy, which has no number, is held back.
 UNNUMBERED = 120.0
+# The proxy is asked every minute and its copy may be two minutes old.
+BEHIND = 210.0
 # Staleness is looked at once a minute.
 TICK = 75.0
 # Files are written every five minutes; a crash loses the rest.
@@ -90,6 +92,8 @@ class Judge:
         self.off: list[tuple[float, float]] = []
         # Spans from the last map taken to a stop: the answers in between were not used.
         self.untaken: list[tuple[float, float]] = []
+        # Runs that ended with a journal that could not be read.
+        self.unkept: list[tuple[float, float]] = []
         self.first_data: dict[str, float] = {}
         # One run of the integration: since a start, a reload or another choice of regions.
         self.session = now
@@ -198,6 +202,8 @@ class Judge:
         if feed.net != "ok":
             return None
         by_http = RECOVERED if feed.http == "ok" else PROXY if feed.siren == "ok" else None
+        if by_http == RECOVERED and self.good and self.good[-1][2] == "siren":
+            by_http = BEHIND  # In use until the official map is asked again.
         if by_http and self.refused_at > self.trouble - SPARED:
             by_http = SPARED
         quiet = feed.ws == "silent" or any(s.mute and not s.closed for s in feed.sockets) or self._lost()
@@ -208,7 +214,7 @@ class Judge:
                 self.silent_from = min(self.now, self.trouble)
             # A change that the reads after connecting still found does not show that the stream is silent.
             missed = next((
-                v.at for v in feed.versions if v.at > self.silent_from and self._next_map(v.at) - v.at > RECOVERED
+                v.at for v in feed.versions if v.at > max(self.silent_from, self.session) and self._next_map(v.at) - v.at > RECOVERED
             ), None)
             exposed = missed is not None and feed.ws == "silent" and self.now > missed + SILENT + RECOVERED
             return by_http if exposed else SILENT + by_http - RECOVERED
@@ -216,7 +222,7 @@ class Judge:
         if feed.ws != "ok":
             return by_http
         if self.now - self.trouble > RECOVERED and self._pushed_newest():
-            return PUSHED if by_http == RECOVERED or self._pushed_since_trouble() else None
+            return PUSHED if by_http in (RECOVERED, BEHIND) or self._pushed_since_trouble() else None
         return by_http
 
     def _lost(self) -> bool:
@@ -280,6 +286,9 @@ class Judge:
         self.stopped = self.now
         kept = self.now - SAVED if crash else self.now
         self.off.append((kept, self.now))
+        if not self.world.readable:
+            # A journal whose file cannot be read is not written either.
+            self.unkept.append((self.session, self.now))
         if self.taken and self.good and self.good[-1][2] != "websocket" and self.taken < self.good[-1][0] - 1:
             # A new connection starts its own reads: the answer to the one before it
             # is not used, so the journal vouches only for the map taken last.
@@ -585,7 +594,9 @@ class Judge:
                 came = next((one for one, index, _ in self.feed.good if index == self.newest), at)
                 news = max(came, self.trouble, self.session)
                 self.wrote_map = [one for one in self.wrote_map if one > news] + [at]
-                if len(self.wrote_map) > 2 and self.world.disk:
+                # So do the two HTTP maps from each other.
+                sources = {source for one, _, source in self.feed.good if one >= came}
+                if len(self.wrote_map) > max(len(sources), 2) and self.world.disk:
                     self.fail("an unchanged map was written again", round(at - self.wrote_map[0]))
             elif ".history" in key:
                 if self._journal_unchanged(self.wrote_journal, at):
@@ -1081,8 +1092,10 @@ class Judge:
     def _judge_announced(self, rid: str, spans: list[tuple[float, float]]) -> None:
         """What was announced as a start was watched, whatever became of the time after it."""
         for at, _run, one, said in self.events:
-            if one != rid or said["event_type"] != "started" or any(start < at <= end for start, end in self.off):
-                continue  # Only a crash or a broken disk may lose it.
+            if one != rid or said["event_type"] != "started" or any(
+                start < at <= end for start, end in self.off + self.unkept
+            ):
+                continue  # Only a crash or a disk in trouble may lose it.
             if not any(abs(start - at) <= PUSHED for start, _ in spans):
                 self.fail("the journal has not an alert that was announced", rid, round(self.now - at))
 

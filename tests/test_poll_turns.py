@@ -125,6 +125,47 @@ async def test_slow_timeouts_do_not_stretch_the_time_between_attempts(monkeypatc
     assert min(slept) >= 60
 
 
+async def test_an_answer_that_another_reader_took_is_no_failure_of_the_fallback(monkeypatch) -> None:
+    """Nor are the failures of an outage long over: both together put off the next read for five minutes."""
+    slept: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        raise asyncio.CancelledError
+
+    sup = supervisor.TransportSupervisor(ws=None, poll=Source("siren", []))
+    sup._running = True
+    sup._poll_failures = 4
+
+    async def taken(_context: str) -> None:
+        sup.snapshot_revision += 1
+
+    monkeypatch.setattr(sup, "_fetch_poll", taken)
+    monkeypatch.setattr(supervisor.asyncio, "sleep", sleep)
+    with pytest.raises(asyncio.CancelledError):
+        await sup._poll_loop()
+    assert slept == [60]
+
+
+async def test_a_new_outage_does_not_start_with_the_pauses_of_the_last_one(monkeypatch) -> None:
+    slept: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        raise asyncio.CancelledError
+
+    class Broken:
+        async def fetch(self):
+            raise TransportError("500")
+
+    sup = supervisor.TransportSupervisor(ws=None, poll=Broken())
+    sup._poll_failures = 4
+    monkeypatch.setattr(supervisor.asyncio, "sleep", sleep)
+    with pytest.raises(asyncio.CancelledError):
+        await sup._poll_loop()
+    assert slept[0] < 80
+
+
 @pytest.mark.parametrize(("age", "accepted"), [(1, False), (125, True)])
 async def test_the_proxy_may_not_replace_a_map_confirmed_just_before_a_reload(age, accepted) -> None:
     """Its copy has no number and can be older than the restored map: as within one run, two minutes must pass."""

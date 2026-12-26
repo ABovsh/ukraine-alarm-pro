@@ -14,6 +14,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 - **The same MiG-31K launch is no longer announced twice.** It could repeat when a message left out the launch, the airfield or the time, as after a connection drop.
 - **The stale-data event no longer gives an alert start later than its own time.** This happened when the clock of Home Assistant went back during an alert.
 - **Alerts return sooner when both map sources were down.** The official map is asked again within five minutes, and about a minute after the proxy answers first; before, it could be left alone for ten.
+- **The backup map is read every minute again after a short outage.** Failures of an earlier outage could put off the next reading by up to five minutes.
 - **A quiet day no longer shows its alert share as -0.0 %.** This happened on days with short gaps in the data.
 - **Card: the list of regions no longer cuts off the threat level on narrow phones.** A long line such as "Artillery threat · red" now wraps instead.
 
