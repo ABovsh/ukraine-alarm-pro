@@ -1123,8 +1123,10 @@ class Judge:
         for name, real, said in zip(("start", "end"), true, told, strict=True):
             for at in real:
                 # An alert that came and went between two maps was never there to see.
+                others = [*true[0], *true[1]]
+                others.remove(at)  # Its other side can bear the same time: an alert of no length.
                 brief = any(start - PUSHED <= at <= end and any(
-                    start <= other <= end for other in (*true[0], *true[1]) if other != at
+                    start <= other <= end for other in others
                 ) for start, end in lags)
                 if watched(at) and not brief and not near(at, said):
                     self.fail(f"the journal has not the {name} of an alert", rid, round(self.now - at))
